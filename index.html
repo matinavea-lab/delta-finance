@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#13242D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Delta">
+<title>Delta Finance</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=1">
+<script>/* aplicar el tema antes de dibujar */
+try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
+  document.querySelector('meta[name=theme-color]').setAttribute('content', light ? '#F1F0EE' : '#13242D');
+  if (light) document.querySelector('meta[name=apple-mobile-web-app-status-bar-style]').setAttribute('content', 'default'); } catch (e) {}
+</script>
+</head>
+<body>
+
+<header class="top">
+  <h1 id="title">Inicio</h1>
+  <button id="btn-paste" class="round" aria-label="Pegar notificación o correo">
+    <svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5h6M9 10h6M9 14h4"/></svg>
+  </button>
+</header>
+
+<main>
+  <!-- INICIO -->
+  <section id="tab-home" class="tab active">
+    <div class="period">
+      <button class="ghost-ic" id="per-prev" aria-label="Periodo anterior">‹</button>
+      <span id="per-title"></span>
+      <button class="ghost-ic" id="per-next" aria-label="Periodo siguiente">›</button>
+    </div>
+    <div class="card hero" id="hero"></div>
+    <div class="sec"><h3>Límites</h3><button class="link" data-go="settings" data-focus="limits">Editar</button></div>
+    <div class="limits" id="limits"></div>
+    <div class="card" id="daily"></div>
+    <div class="sec"><h3>Por categoría</h3></div>
+    <div class="card" id="cats"></div>
+    <div class="sec"><h3>Últimos movimientos</h3><button class="link" data-go="list">Ver todo</button></div>
+    <div class="card list" id="recent"></div>
+  </section>
+
+  <!-- MOVIMIENTOS -->
+  <section id="tab-list" class="tab">
+    <div class="period">
+      <button class="ghost-ic" id="lper-prev" aria-label="Periodo anterior">‹</button>
+      <span id="lper-title"></span>
+      <button class="ghost-ic" id="lper-next" aria-label="Periodo siguiente">›</button>
+    </div>
+    <input id="search" class="search" type="search" placeholder="Buscar comercio o nota" autocomplete="off">
+    <div id="tx-list"></div>
+  </section>
+
+  <!-- COMPARTIDO -->
+  <section id="tab-shared" class="tab">
+    <div class="card balance" id="balance"></div>
+    <div class="sec"><h3>Gastos en conjunto</h3><span class="small muted" id="shared-total"></span></div>
+    <div class="card list" id="shared-list"></div>
+    <p class="small muted" style="margin:14px 6px">Por ahora los gastos compartidos se guardan solo en este teléfono. Cuando agreguemos cuentas, tu pareja podrá verlos y sumar los suyos desde su celular.</p>
+  </section>
+
+  <!-- AJUSTES -->
+  <section id="tab-settings" class="tab">
+    <div class="sec"><h3>Ingresos</h3></div>
+    <div class="card">
+      <div class="set-row"><label for="s-salary">Sueldo mensual</label><input id="s-salary" inputmode="numeric" placeholder="$0"></div>
+      <div class="set-row"><label for="s-payday">Día de pago</label><select id="s-payday"></select></div>
+      <p class="small muted" style="margin:8px 2px 0">El mes de Delta va de un día de pago al siguiente.</p>
+    </div>
+    <div class="sec" id="limits-sec"><h3>Límites de gasto</h3></div>
+    <div class="card">
+      <div class="set-row"><label for="s-lday">Diario</label><input id="s-lday" inputmode="numeric" placeholder="Sin límite"></div>
+      <div class="set-row"><label for="s-lweek">Semanal</label><input id="s-lweek" inputmode="numeric" placeholder="Sin límite"></div>
+      <div class="set-row"><label for="s-lmonth">Mensual</label><input id="s-lmonth" inputmode="numeric" placeholder="Sin límite"></div>
+      <div class="set-row"><label>Avisarme al llegar al 80 % y al 100 %</label><button class="btn" id="s-notify">Activar avisos</button></div>
+    </div>
+    <div class="sec"><h3>Pareja</h3></div>
+    <div class="card">
+      <div class="set-row"><label for="s-partner">Nombre</label><input id="s-partner" placeholder="Opcional" style="text-align:right"></div>
+      <div class="set-row"><label for="s-share">Mi parte de los gastos en conjunto</label><select id="s-share"></select></div>
+    </div>
+    <div class="sec"><h3>Gastos fijos</h3><button class="link" id="add-fixed">Agregar</button></div>
+    <div class="card" id="fixed-list"></div>
+    <div class="sec"><h3>Categorías</h3><button class="link" id="add-cat">Agregar</button></div>
+    <div class="card" id="cat-list"></div>
+    <div class="sec"><h3>Registro automático</h3></div>
+    <details class="card howto">
+      <summary>Con Apple Pay (Atajos)</summary>
+      <ol>
+        <li>Abre <b>Atajos</b> → Automatización → <b>+</b> → <b>Transacción</b>. Elige tus tarjetas y “Ejecutar de inmediato”.</li>
+        <li>Agrega la acción <b>Copiar al portapapeles</b> con el texto: <code>Delta: $[Importe] en [Comerciante]</code> (toca “Entrada del atajo” y elige cada campo).</li>
+        <li>Agrega <b>Mostrar notificación</b>: “Gasto copiado, ábrelo en Delta”.</li>
+        <li>Al abrir Delta, toca el botón de pegar de arriba y el gasto queda registrado y clasificado.</li>
+      </ol>
+    </details>
+    <details class="card howto">
+      <summary>Con notificaciones o correos del banco</summary>
+      <ol>
+        <li>Mantén presionada la notificación o abre el correo de compra, y copia el texto.</li>
+        <li>En Delta toca el botón de pegar de arriba. Delta reconoce el monto, el comercio y si es gasto o abono, aunque pegues varios a la vez.</li>
+        <li>Si tu iPhone tiene el activador <b>Notificación</b> en Atajos, puedes automatizarlo igual que con Apple Pay: copiar el texto de la notificación del banco al portapapeles.</li>
+      </ol>
+      <p>El registro 100 % automático (sin pegar) llegará con las cuentas: el atajo enviará el gasto directo a tu cuenta.</p>
+    </details>
+    <div class="sec"><h3>App</h3></div>
+    <div class="card">
+      <div class="set-row"><label>Tema</label><div class="seg" id="s-theme" style="width:210px"><button data-t="auto">Auto</button><button data-t="light">Claro</button><button data-t="dark">Oscuro</button></div></div>
+      <div class="set-row"><label>Respaldo</label><span style="display:flex;gap:6px"><button class="btn" id="exp">Exportar</button><button class="btn" id="imp">Importar</button></span></div>
+      <input type="file" id="imp-file" accept="application/json" hidden>
+    </div>
+    <p class="small muted" style="text-align:center;margin:18px 0">Delta Finance · matinavea-lab</p>
+  </section>
+</main>
+
+<button class="fab" id="fab" aria-label="Agregar movimiento"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+
+<nav class="tabbar">
+  <button data-tab="home" class="on"><svg viewBox="0 0 24 24"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Inicio</button>
+  <button data-tab="list"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Movimientos</button>
+  <button data-tab="shared"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><circle cx="16.5" cy="9.5" r="2.6"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M14.5 14.3c.6-.2 1.3-.3 2-.3 2.3 0 4 1.5 4.5 4"/></svg>Pareja</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes</button>
+</nav>
+
+<!-- Agregar / editar movimiento -->
+<dialog id="tx-sheet" class="sheet">
+  <form method="dialog" class="sheet-in" id="tx-form">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2 id="tx-h">Nuevo movimiento</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <div class="seg" id="tx-type"><button type="button" data-v="gasto" class="on">Gasto</button><button type="button" data-v="ingreso">Ingreso</button></div>
+    <div class="amount-in"><span>$</span><input id="tx-amount" inputmode="numeric" placeholder="0" autocomplete="off"></div>
+    <label class="field"><span>Comercio o descripción</span><input id="tx-merchant" autocomplete="off" placeholder="Ej. Supermercado Líder"></label>
+    <div class="field"><span>Categoría</span><div class="chips" id="tx-cats"></div></div>
+    <div class="two">
+      <label class="field"><span>Fecha</span><input type="date" id="tx-date"></label>
+      <label class="field"><span>Nota</span><input id="tx-note" autocomplete="off" placeholder="Opcional"></label>
+    </div>
+    <div id="tx-shared-wrap">
+      <label class="toggle"><span>Gasto en conjunto <span class="muted small" id="tx-partner-lbl"></span></span><input type="checkbox" id="tx-shared"></label>
+      <div class="shared-box hidden" id="tx-shared-box">
+        <div class="two">
+          <label class="field"><span>Pagó</span><select id="tx-paid"></select></label>
+          <label class="field"><span>Mi parte</span><select id="tx-split"></select></label>
+        </div>
+      </div>
+    </div>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger hidden" id="tx-del">Borrar</button>
+      <button type="submit" class="btn primary" value="save" id="tx-save">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Pegar notificación / correo -->
+<dialog id="paste-sheet" class="sheet">
+  <form method="dialog" class="sheet-in">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2>Pegar notificación o correo</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <label class="field"><span>Texto del banco, de Apple Pay o del correo</span><textarea id="paste-text" placeholder="Ej. Compra por $12.990 en LIDER EXPRESS con tarjeta terminada en 1234"></textarea></label>
+    <div class="parsed" id="parsed"></div>
+    <div class="sheet-actions">
+      <button type="button" class="btn" id="paste-clip">Pegar del portapapeles</button>
+      <button type="button" class="btn primary" id="paste-add" disabled>Agregar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Gasto fijo -->
+<dialog id="fixed-sheet" class="sheet">
+  <form method="dialog" class="sheet-in" id="fixed-form">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2 id="fx-h">Gasto fijo</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <label class="field"><span>Nombre</span><input id="fx-name" placeholder="Ej. Arriendo" autocomplete="off"></label>
+    <div class="two">
+      <label class="field"><span>Monto</span><input id="fx-amount" inputmode="numeric" placeholder="$0"></label>
+      <label class="field"><span>Día del mes</span><select id="fx-day"></select></label>
+    </div>
+    <div class="field"><span>Categoría</span><div class="chips" id="fx-cats"></div></div>
+    <label class="toggle"><span>En conjunto (se divide con tu pareja)</span><input type="checkbox" id="fx-shared"></label>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger hidden" id="fx-del">Borrar</button>
+      <button type="submit" class="btn primary" value="save">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="onboard" class="ob hidden">
+  <div class="ob-card">
+    <img src="icons/icon-192.png" alt="">
+    <h2>Bienvenido a Delta</h2>
+    <p>Tus gastos, claros y sin esfuerzo. Unos datos para partir; puedes cambiarlos después.</p>
+    <label class="field"><span>Sueldo mensual (opcional)</span><input id="ob-salary" inputmode="numeric" placeholder="$0"></label>
+    <label class="field"><span>Día de pago</span><select id="ob-payday"></select></label>
+    <label class="field"><span>Límite de gasto mensual (opcional)</span><input id="ob-limit" inputmode="numeric" placeholder="Sin límite"></label>
+    <button class="btn primary wide" id="ob-go" style="margin-top:10px">Empezar</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status"><span id="toast-msg"></span><button id="toast-undo" class="hidden">Deshacer</button></div>
+
+<script src="app.js?v=1"></script>
+</body>
+</html>
