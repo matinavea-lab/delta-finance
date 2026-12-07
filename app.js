@@ -18,6 +18,9 @@
   const money = (n) => (n < 0 ? '−$' : '$') + Math.round(Math.abs(n)).toLocaleString('es-CL');
   const short = (n) => { const a = Math.abs(n); if (a >= 1e6) return '$' + (n / 1e6).toLocaleString('es-CL', { maximumFractionDigits: 1 }) + ' M'; if (a >= 1e4) return '$' + Math.round(n / 1e3).toLocaleString('es-CL') + ' mil'; return money(n); };
 
+  // campos de monto: solo pesos enteros, se ignoran puntos y signos
+  const pesos = (v) => parseInt(String(v ?? '').replace(/\D/g, ''), 10) || 0;
+
   // "$12.990", "12.990,50", "CLP 12990", "1,234.56" → número entero de pesos
   function parseMoney(str) {
     if (str == null) return 0;
@@ -403,7 +406,7 @@
     if (!editing && (txCat === guessedCat || !txCat)) { txCat = g; guessedCat = g; renderTxCats(); }
   });
   const moneyInput = (el) => el.addEventListener('input', () => {
-    const n = parseMoney(el.value);
+    const n = pesos(el.value);
     el.value = n ? n.toLocaleString('es-CL') : '';
   });
   moneyInput($('#tx-amount'));
@@ -434,7 +437,7 @@
   $('#fab').addEventListener('click', () => openTx());
   $('#tx-form').addEventListener('submit', (e) => {
     if (e.submitter?.value !== 'save') return;
-    const amount = parseMoney($('#tx-amount').value);
+    const amount = pesos($('#tx-amount').value);
     if (!amount) { e.preventDefault(); $('#tx-amount').focus(); return; }
     const snap = snapshot();
     const data = {
@@ -519,8 +522,8 @@
   function setMoneyField(el, val) { el.value = val ? money(val) : ''; }
   function bindMoney(el, get, set) {
     el.addEventListener('focus', () => { const v = get(); el.value = v ? v.toLocaleString('es-CL') : ''; });
-    el.addEventListener('input', () => { const n = parseMoney(el.value); el.value = n ? n.toLocaleString('es-CL') : ''; });
-    el.addEventListener('blur', () => { set(parseMoney(el.value)); save(); setMoneyField(el, get()); renderHome(); });
+    el.addEventListener('input', () => { const n = pesos(el.value); el.value = n ? n.toLocaleString('es-CL') : ''; });
+    el.addEventListener('blur', () => { set(pesos(el.value)); save(); setMoneyField(el, get()); renderHome(); });
   }
   bindMoney($('#s-salary'), () => S().salary, (v) => (S().salary = v));
   bindMoney($('#s-lday'), () => S().limits.day, (v) => (S().limits.day = v));
@@ -604,7 +607,7 @@
   $('#fixed-list').addEventListener('click', (e) => { const r = e.target.closest('[data-fx]'); if (r) openFixed(state.fixed.find((f) => f.id === r.dataset.fx)); });
   $('#fixed-form').addEventListener('submit', (e) => {
     if (e.submitter?.value !== 'save') return;
-    const name = $('#fx-name').value.trim(), amount = parseMoney($('#fx-amount').value);
+    const name = $('#fx-name').value.trim(), amount = pesos($('#fx-amount').value);
     if (!name || !amount) { e.preventDefault(); (name ? $('#fx-amount') : $('#fx-name')).focus(); return; }
     const data = { name, amount, day: +$('#fx-day').value, cat: fxCat, shared: $('#fx-shared').checked };
     if (fxEditing) Object.assign(fxEditing, data); else state.fixed.push({ id: uid(), created: dayKey(), ...data });
@@ -646,9 +649,9 @@
     $('#onboard').classList.remove('hidden');
   }
   $('#ob-go').addEventListener('click', () => {
-    S().salary = parseMoney($('#ob-salary').value);
+    S().salary = pesos($('#ob-salary').value);
     S().payday = +$('#ob-payday').value;
-    const lim = parseMoney($('#ob-limit').value);
+    const lim = pesos($('#ob-limit').value);
     if (lim) { S().limits.month = lim; S().limits.week = Math.round(lim / 4.3 / 1000) * 1000; S().limits.day = Math.round(lim / 30 / 500) * 500; }
     S().onboarded = true; save();
     $('#onboard').classList.add('hidden');
