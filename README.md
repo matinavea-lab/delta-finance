@@ -4,6 +4,8 @@
 
 Parte de las apps de matinavea-lab, nombradas por tipos de porfiroclasto. El símbolo es un porfiroclasto tipo delta: como la letra Δ, representa el cambio, en este caso cuánto entra y cuánto sale.
 
+Paleta: Charcoal Blue #202833 y Pearl #EAE0C8, con modo oscuro y claro.
+
 App web instalable (PWA) para controlar gastos de forma simple. **Prototipo**: los datos se guardan solo en el teléfono.
 
 - **Inicio**: disponible del mes según tu sueldo y día de pago, cuánto puedes gastar al día, límites diario/semanal/mensual, gasto por día y por categoría.

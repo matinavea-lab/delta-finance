@@ -42,7 +42,7 @@
     ['home', 'Hogar', '#B79CD9'], ['health', 'Salud', '#E7A49C'], ['fun', 'Ocio', '#D9C36E'],
     ['subs', 'Suscripciones', '#7FC6C6'], ['shop', 'Compras', '#D99CB8'], ['other', 'Otros', '#93AAB9'],
   ].map(([id, name, color]) => ({ id, name, color }));
-  const INCOME_CAT = { id: 'inc', name: 'Ingreso', color: '#0E5B8B' };
+  const INCOME_CAT = { id: 'inc', name: 'Ingreso', color: '#6F7D8E' };
 
   const defaults = () => ({
     v: 1, tx: [], cats: CAT_DEFAULTS.map((c) => ({ ...c })), rules: {}, fixed: [], settles: [],
@@ -636,7 +636,7 @@
     try { localStorage.setItem('deltaf-theme', t); } catch (e) {}
     if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
     const light = t === 'light' || (t === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
-    $('meta[name=theme-color]').setAttribute('content', light ? '#F1F0EE' : '#13242D');
+    $('meta[name=theme-color]').setAttribute('content', light ? '#EAE0C8' : '#202833');
   }
 
   // ---------- Bienvenida ----------
