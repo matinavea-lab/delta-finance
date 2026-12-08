@@ -166,3 +166,29 @@ begin
 end $$;
 revoke all on function public.delete_account() from public, anon;
 grant execute on function public.delete_account() to authenticated;
+
+-- ---------- Reseñas públicas de las apps (sitio matinavea-lab) ----------
+-- Cualquiera puede leerlas; solo quien tiene cuenta escribe, una reseña por app, y solo edita o borra la suya.
+create table if not exists public.app_reviews (
+  id uuid primary key default gen_random_uuid(),
+  app text not null check (app in ('delta-finance', 'phi-tasks')),
+  user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  author_name text not null check (char_length(author_name) between 1 and 40),
+  rating int not null check (rating between 1 and 5),
+  body text not null default '' check (char_length(body) <= 1000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (app, user_id)
+);
+create index if not exists app_reviews_app_idx on public.app_reviews(app, created_at desc);
+alter table public.app_reviews enable row level security;
+drop policy if exists reviews_read on public.app_reviews;
+create policy reviews_read on public.app_reviews for select using (true);
+drop policy if exists reviews_insert on public.app_reviews;
+create policy reviews_insert on public.app_reviews for insert with check (user_id = auth.uid());
+drop policy if exists reviews_update on public.app_reviews;
+create policy reviews_update on public.app_reviews for update using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists reviews_delete on public.app_reviews;
+create policy reviews_delete on public.app_reviews for delete using (user_id = auth.uid());
+grant select on public.app_reviews to anon, authenticated;
+grant insert, update, delete on public.app_reviews to authenticated;
