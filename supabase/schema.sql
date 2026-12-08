@@ -140,3 +140,8 @@ grant execute on function public.get_invite(text) to authenticated;
 grant execute on function public.join_group(text, uuid, text) to authenticated;
 grant execute on function public.leave_group(uuid) to authenticated;
 grant execute on function public.is_member(uuid) to authenticated;
+
+-- Acceso de la app (usuarios con sesión) a las tablas; las reglas RLS de arriba deciden qué filas ve cada uno.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.backups, public.groups, public.group_members, public.group_expenses to authenticated;
+revoke all on public.backups, public.groups, public.group_members, public.group_expenses from anon;
