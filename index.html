@@ -7,12 +7,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Delta">
+<meta name="apple-mobile-web-app-title" content="Delta Finance">
 <title>Delta Finance</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -24,6 +24,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
 <header class="top">
   <h1 id="title">Inicio</h1>
+  <button id="btn-sync" class="round hidden" aria-label="Sincronizando"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4"/></svg></button>
+  <button id="btn-settings" class="round" aria-label="Ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   <button id="btn-paste" class="round" aria-label="Pegar notificación o correo">
     <svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5h6M9 10h6M9 14h4"/></svg>
   </button>
@@ -58,16 +60,64 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
     <div id="tx-list"></div>
   </section>
 
-  <!-- COMPARTIDO -->
+  <!-- COMPARTIDOS -->
   <section id="tab-shared" class="tab">
-    <div class="card balance" id="balance"></div>
-    <div class="sec"><h3>Gastos en conjunto</h3><span class="small muted" id="shared-total"></span></div>
-    <div class="card list" id="shared-list"></div>
-    <p class="small muted" style="margin:14px 6px">Por ahora los gastos compartidos se guardan solo en este teléfono. Cuando agreguemos cuentas, tu pareja podrá verlos y sumar los suyos desde su celular.</p>
+    <div id="groups-view">
+      <div id="groups-account"></div>
+      <div id="groups-list"></div>
+      <div class="row-btns" id="groups-actions">
+        <button class="btn primary" id="new-group">Nuevo grupo</button>
+        <button class="btn" id="join-group">Unirme con código</button>
+      </div>
+      <div id="legacy-box" class="hidden">
+        <div class="sec"><h3>Pareja (solo en este teléfono)</h3><span class="small muted" id="shared-total"></span></div>
+        <div class="card balance" id="balance"></div>
+        <div class="card list" id="shared-list"></div>
+      </div>
+    </div>
+    <div id="group-view" class="hidden">
+      <button class="link back" id="group-back">‹ Grupos</button>
+      <div class="card group-head" id="group-head"></div>
+      <div class="sec"><h3>Cómo quedar a mano</h3></div>
+      <div class="card" id="group-settle"></div>
+      <div class="sec"><h3>Gastos</h3><span class="small muted" id="group-total"></span></div>
+      <div id="group-list"></div>
+    </div>
+  </section>
+
+  <!-- NEGOCIO -->
+  <section id="tab-biz" class="tab">
+    <div id="biz-empty" class="card biz-empty">
+      <div class="biz-ic"><svg viewBox="0 0 24 24"><path d="M3 9l1.5-5h15L21 9M3 9h18M3 9v1.5a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0V9M5 13v7h14v-7M10 20v-4h4v4"/></svg></div>
+      <h2>Tu negocio, en orden</h2>
+      <p class="muted">Registra ventas y costos, mira tu ganancia del mes y separa la plata del negocio de la tuya.</p>
+      <button class="btn primary wide" id="biz-start">Iniciar negocio</button>
+    </div>
+    <div id="biz-view" class="hidden">
+      <div class="biz-title"><div><h2 id="biz-name"></h2><span class="small muted" id="biz-type"></span></div><button class="link" id="biz-edit">Editar</button></div>
+      <div class="period">
+        <button class="ghost-ic" id="bper-prev" aria-label="Mes anterior">‹</button>
+        <span id="bper-title"></span>
+        <button class="ghost-ic" id="bper-next" aria-label="Mes siguiente">›</button>
+      </div>
+      <div class="card hero" id="biz-hero"></div>
+      <div class="sec"><h3>Venta rápida</h3><span class="small muted">toca para registrar</span></div>
+      <div class="chips quick" id="biz-quick"></div>
+      <div class="biz-actions">
+        <button class="btn" id="biz-add-sale">+ Venta</button>
+        <button class="btn" id="biz-add-cost">+ Costo</button>
+        <button class="btn" id="biz-withdraw">Retirar</button>
+      </div>
+      <div class="card" id="biz-stats"></div>
+      <div class="sec"><h3>Movimientos del negocio</h3></div>
+      <div id="biz-list"></div>
+    </div>
   </section>
 
   <!-- AJUSTES -->
   <section id="tab-settings" class="tab">
+    <div class="sec"><h3>Cuenta</h3></div>
+    <div class="card" id="account-card"></div>
     <div class="sec"><h3>Ingresos</h3></div>
     <div class="card">
       <div class="set-row"><label for="s-salary">Sueldo mensual</label><input id="s-salary" inputmode="numeric" placeholder="$0"></div>
@@ -81,8 +131,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <div class="set-row"><label for="s-lmonth">Mensual</label><input id="s-lmonth" inputmode="numeric" placeholder="Sin límite"></div>
       <div class="set-row"><label>Avisarme al llegar al 80 % y al 100 %</label><button class="btn" id="s-notify">Activar avisos</button></div>
     </div>
-    <div class="sec"><h3>Pareja</h3></div>
-    <div class="card">
+    <div class="sec partner-sec hidden"><h3>Pareja (solo en este teléfono)</h3></div>
+    <div class="card partner-sec hidden">
       <div class="set-row"><label for="s-partner">Nombre</label><input id="s-partner" placeholder="Opcional" style="text-align:right"></div>
       <div class="set-row"><label for="s-share">Mi parte de los gastos en conjunto</label><select id="s-share"></select></div>
     </div>
@@ -124,8 +174,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 <nav class="tabbar">
   <button data-tab="home" class="on"><svg viewBox="0 0 24 24"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Inicio</button>
   <button data-tab="list"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Movimientos</button>
-  <button data-tab="shared"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><circle cx="16.5" cy="9.5" r="2.6"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M14.5 14.3c.6-.2 1.3-.3 2-.3 2.3 0 4 1.5 4.5 4"/></svg>Pareja</button>
-  <button data-tab="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ajustes</button>
+  <button data-tab="shared"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><circle cx="16.5" cy="9.5" r="2.6"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M14.5 14.3c.6-.2 1.3-.3 2-.3 2.3 0 4 1.5 4.5 4"/></svg>Compartidos</button>
+  <button data-tab="biz"><svg viewBox="0 0 24 24"><path d="M3 9l1.5-5h15L21 9M3 9h18M3 9v1.5a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0V9M5 13v7h14v-7"/></svg>Negocio</button>
 </nav>
 
 <!-- Agregar / editar movimiento -->
@@ -141,13 +191,11 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <label class="field"><span>Fecha</span><input type="date" id="tx-date"></label>
       <label class="field"><span>Nota</span><input id="tx-note" autocomplete="off" placeholder="Opcional"></label>
     </div>
-    <div id="tx-shared-wrap">
-      <label class="toggle"><span>Gasto en conjunto <span class="muted small" id="tx-partner-lbl"></span></span><input type="checkbox" id="tx-shared"></label>
-      <div class="shared-box hidden" id="tx-shared-box">
-        <div class="two">
-          <label class="field"><span>Pagó</span><select id="tx-paid"></select></label>
-          <label class="field"><span>Mi parte</span><select id="tx-split"></select></label>
-        </div>
+    <div id="tx-group-wrap" class="hidden">
+      <label class="field"><span>Compartir en un grupo</span><select id="tx-group"></select></label>
+      <div class="shared-box hidden" id="tx-group-box">
+        <div class="field"><span>Pagó</span><div class="chips" id="tx-gpaid"></div></div>
+        <div class="field"><span>Dividir entre <span class="muted" id="tx-gsplit-info"></span></span><div class="chips" id="tx-gsplit"></div></div>
       </div>
     </div>
     <div class="sheet-actions">
@@ -182,7 +230,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <label class="field"><span>Día del mes</span><select id="fx-day"></select></label>
     </div>
     <div class="field"><span>Categoría</span><div class="chips" id="fx-cats"></div></div>
-    <label class="toggle"><span>En conjunto (se divide con tu pareja)</span><input type="checkbox" id="fx-shared"></label>
+    <label class="field hidden" id="fx-group-wrap"><span>Compartir en un grupo (se divide entre todos)</span><select id="fx-group"></select></label>
     <div class="sheet-actions">
       <button type="button" class="btn danger hidden" id="fx-del">Borrar</button>
       <button type="submit" class="btn primary" value="save">Guardar</button>
@@ -193,8 +241,9 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 <div id="onboard" class="ob hidden">
   <div class="ob-card">
     <img src="icons/icon-192.png" alt="">
-    <h2>Bienvenido a Delta</h2>
+    <h2>Bienvenido a Delta Finance</h2>
     <p>Tus gastos, claros y sin esfuerzo. Unos datos para partir; puedes cambiarlos después.</p>
+    <label class="field"><span>Tu nombre</span><input id="ob-name" autocomplete="given-name" placeholder="Así te verán en los grupos"></label>
     <label class="field"><span>Sueldo mensual (opcional)</span><input id="ob-salary" inputmode="numeric" placeholder="$0"></label>
     <label class="field"><span>Día de pago</span><select id="ob-payday"></select></label>
     <label class="field"><span>Límite de gasto mensual (opcional)</span><input id="ob-limit" inputmode="numeric" placeholder="Sin límite"></label>
@@ -202,8 +251,183 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
   </div>
 </div>
 
+<!-- Cuenta -->
+<dialog id="auth-sheet" class="sheet">
+  <form method="dialog" class="sheet-in" id="auth-form">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2 id="auth-h">Crear cuenta</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <p class="small muted" style="margin:0 4px 6px">Respalda tus datos y comparte gastos con tu pareja, familia o amigos.</p>
+    <div class="seg" id="auth-mode"><button type="button" data-m="signup" class="on">Crear cuenta</button><button type="button" data-m="login">Ya tengo cuenta</button></div>
+    <label class="field" id="auth-name-wrap"><span>Tu nombre</span><input id="auth-name" autocomplete="given-name" placeholder="Así te verán en los grupos"></label>
+    <label class="field"><span>Correo</span><input id="auth-email" type="email" autocomplete="email" inputmode="email" placeholder="tu@correo.com"></label>
+    <label class="field"><span>Contraseña</span><input id="auth-pass" type="password" autocomplete="new-password" placeholder="Mínimo 6 caracteres"></label>
+    <p class="small" id="auth-msg" style="margin:6px 4px;color:var(--danger)"></p>
+    <div class="sheet-actions"><button type="submit" class="btn primary" value="save" id="auth-go">Crear cuenta</button></div>
+    <button type="button" class="link" id="auth-forgot" style="display:block;margin:12px auto 0">Olvidé mi contraseña</button>
+  </form>
+</dialog>
+
+<!-- Nuevo / editar grupo -->
+<dialog id="group-sheet" class="sheet">
+  <form method="dialog" class="sheet-in" id="group-form">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2 id="grp-h">Nuevo grupo</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <label class="field"><span>Nombre del grupo</span><input id="grp-name" autocomplete="off" placeholder="Ej. Viaje a Chiloé, Depto, Fer y yo"></label>
+    <div class="field"><span>Tipo</span><div class="chips" id="grp-kind"></div></div>
+    <div class="field"><span>Integrantes</span>
+      <div id="grp-members"></div>
+      <button type="button" class="link" id="grp-add-member">+ Agregar persona</button>
+    </div>
+    <p class="small muted" style="margin:4px">Ponles el nombre con que los conoces. Al invitarlos, cada uno elige quién es en la lista.</p>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger hidden" id="grp-leave">Salir del grupo</button>
+      <button type="submit" class="btn primary" value="save" id="grp-save">Crear grupo</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Unirse -->
+<dialog id="join-sheet" class="sheet">
+  <form method="dialog" class="sheet-in" id="join-form">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2>Unirme a un grupo</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <div id="join-step1">
+      <label class="field"><span>Código o link de invitación</span><input id="join-code" autocomplete="off" autocapitalize="off" placeholder="Ej. a1b2c3d4"></label>
+      <div class="sheet-actions"><button type="button" class="btn primary" id="join-find">Buscar grupo</button></div>
+    </div>
+    <div id="join-step2" class="hidden">
+      <p style="margin:0 4px 4px"><b id="join-gname"></b></p>
+      <p class="small muted" style="margin:0 4px 10px">¿Quién eres?</p>
+      <div class="chips" id="join-members"></div>
+      <label class="field hidden" id="join-new-wrap"><span>Tu nombre</span><input id="join-new" autocomplete="given-name"></label>
+      <div class="sheet-actions"><button type="button" class="btn primary" id="join-go" disabled>Unirme</button></div>
+    </div>
+    <p class="small" id="join-msg" style="margin:8px 4px;color:var(--danger)"></p>
+  </form>
+</dialog>
+
+<!-- Gasto de grupo / pago entre miembros -->
+<dialog id="gx-sheet" class="sheet">
+  <form method="dialog" class="sheet-in" id="gx-form">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2 id="gx-h">Gasto del grupo</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <div class="amount-in"><span>$</span><input id="gx-amount" inputmode="numeric" placeholder="0" autocomplete="off"></div>
+    <label class="field" id="gx-desc-wrap"><span>Descripción</span><input id="gx-desc" autocomplete="off" placeholder="Ej. Supermercado, cabaña, bencina"></label>
+    <div class="field"><span id="gx-paid-lbl">Pagó</span><div class="chips" id="gx-paid"></div></div>
+    <div class="field"><span id="gx-split-lbl">Dividir entre</span><div class="chips" id="gx-split"></div></div>
+    <p class="small muted" id="gx-split-info" style="margin:0 4px"></p>
+    <div class="field" id="gx-cat-wrap"><span>Categoría (para tus movimientos)</span><div class="chips" id="gx-cats"></div></div>
+    <label class="field"><span>Fecha</span><input type="date" id="gx-date"></label>
+    <p class="small" id="gx-msg" style="margin:6px 4px;color:var(--danger)"></p>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger hidden" id="gx-del">Borrar</button>
+      <button type="submit" class="btn primary" value="save" id="gx-save">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Negocio: venta -->
+<dialog id="sale-sheet" class="sheet">
+  <form method="dialog" class="sheet-in" id="sale-form">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2 id="sale-h">Venta</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <div class="field"><span>Producto o servicio</span><div class="chips" id="sale-items"></div></div>
+    <label class="field" id="sale-other-wrap"><span>Descripción</span><input id="sale-desc" autocomplete="off" placeholder="Qué vendiste"></label>
+    <div class="two">
+      <label class="field"><span>Cantidad</span><input id="sale-qty" inputmode="numeric" value="1"></label>
+      <label class="field"><span>Precio unitario</span><input id="sale-price" inputmode="numeric" placeholder="$0"></label>
+    </div>
+    <p class="sale-total" id="sale-total"></p>
+    <div class="field"><span>Medio de pago</span><div class="chips" id="sale-method"></div></div>
+    <div class="two">
+      <label class="field"><span>Fecha</span><input type="date" id="sale-date"></label>
+      <label class="field"><span>Cliente o nota</span><input id="sale-note" autocomplete="off" placeholder="Opcional"></label>
+    </div>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger hidden" id="sale-del">Borrar</button>
+      <button type="submit" class="btn primary" value="save">Guardar venta</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Negocio: costo -->
+<dialog id="cost-sheet" class="sheet">
+  <form method="dialog" class="sheet-in" id="cost-form">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2 id="cost-h">Costo</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <div class="amount-in"><span>$</span><input id="cost-amount" inputmode="numeric" placeholder="0" autocomplete="off"></div>
+    <div class="field"><span>Tipo de costo</span><div class="chips" id="cost-cats"></div></div>
+    <div class="two">
+      <label class="field"><span>Fecha</span><input type="date" id="cost-date"></label>
+      <label class="field"><span>Detalle</span><input id="cost-note" autocomplete="off" placeholder="Opcional"></label>
+    </div>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger hidden" id="cost-del">Borrar</button>
+      <button type="submit" class="btn primary" value="save">Guardar costo</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Negocio: retiro -->
+<dialog id="wd-sheet" class="sheet">
+  <form method="dialog" class="sheet-in" id="wd-form">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2>Retirar para ti</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <p class="small muted" style="margin:0 4px">Pasa plata del negocio a tus finanzas personales. Se registra como ingreso en tu Inicio.</p>
+    <div class="amount-in"><span>$</span><input id="wd-amount" inputmode="numeric" placeholder="0" autocomplete="off"></div>
+    <p class="small muted" id="wd-info" style="text-align:center;margin:0"></p>
+    <label class="field"><span>Fecha</span><input type="date" id="wd-date"></label>
+    <div class="sheet-actions"><button type="button" class="btn danger hidden" id="wd-del">Borrar</button><button type="submit" class="btn primary" value="save">Retirar</button></div>
+  </form>
+</dialog>
+
+<!-- Asistente del negocio -->
+<div id="biz-wizard" class="ob hidden">
+  <div class="ob-card wiz">
+    <div class="wiz-top"><button class="x" id="wiz-close" aria-label="Cerrar">×</button><div class="wiz-dots" id="wiz-dots"></div></div>
+    <div class="wiz-step" data-step="0">
+      <h2>¿Cómo se llama tu negocio?</h2>
+      <p>Puedes cambiarlo cuando quieras.</p>
+      <label class="field"><span>Nombre</span><input id="wiz-name" autocomplete="off" placeholder="Ej. Barbería Don Mati"></label>
+    </div>
+    <div class="wiz-step" data-step="1">
+      <h2>¿A qué se dedica?</h2>
+      <p>Así te sugerimos productos y costos típicos.</p>
+      <div class="chips big" id="wiz-types"></div>
+    </div>
+    <div class="wiz-step" data-step="2">
+      <h2>¿Qué vendes?</h2>
+      <p>Productos o servicios con su precio. Aparecerán como botones de venta rápida.</p>
+      <div id="wiz-items"></div>
+      <button type="button" class="link" id="wiz-add-item">+ Agregar</button>
+    </div>
+    <div class="wiz-step" data-step="3">
+      <h2>¿En qué gastas?</h2>
+      <p>Tus costos habituales. Toca para activar o desactivar.</p>
+      <div class="chips" id="wiz-costs"></div>
+      <div class="add-inline"><input id="wiz-cost-new" placeholder="Otro costo" autocomplete="off"><button type="button" class="btn" id="wiz-cost-add">Agregar</button></div>
+    </div>
+    <div class="wiz-step" data-step="4">
+      <h2>Últimos detalles</h2>
+      <label class="field"><span>Meta de ventas mensual (opcional)</span><input id="wiz-goal" inputmode="numeric" placeholder="$0"></label>
+      <div class="field"><span>¿Cómo quieres manejar la plata del negocio?</span>
+        <div class="choice" id="wiz-mode">
+          <button type="button" data-m="separado" class="on"><b>Separada de la mía</b><span>Ventas y costos van aparte. Cuando sacas plata para ti, usas "Retirar" y entra como ingreso personal.</span></button>
+          <button type="button" data-m="junto"><b>Todo junto</b><span>Las ventas cuentan como ingresos y los costos como gastos en tu Inicio.</span></button>
+        </div>
+      </div>
+    </div>
+    <div class="wiz-nav">
+      <button class="btn" id="wiz-back">Atrás</button>
+      <button class="btn primary" id="wiz-next">Siguiente</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast" role="status"><span id="toast-msg"></span><button id="toast-undo" class="hidden">Deshacer</button></div>
 
-<script src="app.js?v=3"></script>
+<script src="config.js?v=4"></script>
+<script src="vendor/supabase.js?v=4" defer></script>
+<script src="app.js?v=4" defer></script>
 </body>
 </html>

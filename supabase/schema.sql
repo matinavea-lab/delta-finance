@@ -1,0 +1,142 @@
+-- Delta Finance: esquema del servidor (Supabase / Postgres)
+-- Pegar completo en Supabase → SQL Editor → Run. Se puede volver a ejecutar sin perder datos.
+
+-- ---------- Respaldo personal (uno por usuario) ----------
+create table if not exists public.backups (
+  user_id uuid primary key references auth.users(id) on delete cascade default auth.uid(),
+  data jsonb not null,
+  updated_at timestamptz not null default now()
+);
+
+-- ---------- Grupos compartidos ----------
+create table if not exists public.groups (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(name) between 1 and 60),
+  kind text not null default 'otro',
+  invite_code text not null unique default substr(md5(random()::text || clock_timestamp()::text), 1, 8),
+  created_by uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.group_members (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups(id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 40),
+  user_id uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (group_id, user_id)
+);
+
+-- kind 'gasto': paid_by pagó amount; split = {member_id: monto} lo que le toca a cada uno
+-- kind 'pago':  paid_by le pagó a quien aparece en split = {member_id: monto}
+create table if not exists public.group_expenses (
+  id uuid primary key default gen_random_uuid(),
+  group_id uuid not null references public.groups(id) on delete cascade,
+  kind text not null default 'gasto' check (kind in ('gasto', 'pago')),
+  description text not null default '',
+  amount bigint not null check (amount > 0),
+  paid_by uuid not null references public.group_members(id) on delete cascade,
+  split jsonb not null default '{}'::jsonb,
+  cat text,
+  date date not null default current_date,
+  created_by uuid references auth.users(id) on delete set null default auth.uid(),
+  deleted boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+create index if not exists group_members_group_idx on public.group_members(group_id);
+create index if not exists group_members_user_idx on public.group_members(user_id);
+create index if not exists group_expenses_group_idx on public.group_expenses(group_id);
+
+-- ¿El usuario actual pertenece al grupo? (security definer evita recursión en las políticas)
+create or replace function public.is_member(gid uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.group_members where group_id = gid and user_id = auth.uid())
+      or exists (select 1 from public.groups where id = gid and created_by = auth.uid());
+$$;
+
+-- ---------- Seguridad: cada uno ve solo lo suyo y sus grupos ----------
+alter table public.backups enable row level security;
+alter table public.groups enable row level security;
+alter table public.group_members enable row level security;
+alter table public.group_expenses enable row level security;
+
+drop policy if exists backups_own on public.backups;
+create policy backups_own on public.backups for all
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists groups_select on public.groups;
+create policy groups_select on public.groups for select using (created_by = auth.uid() or public.is_member(id));
+drop policy if exists groups_insert on public.groups;
+create policy groups_insert on public.groups for insert with check (created_by = auth.uid());
+drop policy if exists groups_update on public.groups;
+create policy groups_update on public.groups for update using (public.is_member(id)) with check (public.is_member(id));
+drop policy if exists groups_delete on public.groups;
+create policy groups_delete on public.groups for delete using (created_by = auth.uid());
+
+drop policy if exists members_select on public.group_members;
+create policy members_select on public.group_members for select using (public.is_member(group_id));
+drop policy if exists members_insert on public.group_members;
+create policy members_insert on public.group_members for insert
+  with check (public.is_member(group_id) and (user_id is null or user_id = auth.uid()));
+drop policy if exists members_update on public.group_members;
+create policy members_update on public.group_members for update
+  using (public.is_member(group_id)) with check (public.is_member(group_id));
+drop policy if exists members_delete on public.group_members;
+create policy members_delete on public.group_members for delete
+  using (public.is_member(group_id) and user_id is null
+         and not exists (select 1 from public.group_expenses e where e.paid_by = group_members.id and not e.deleted));
+
+drop policy if exists expenses_select on public.group_expenses;
+create policy expenses_select on public.group_expenses for select using (public.is_member(group_id));
+drop policy if exists expenses_insert on public.group_expenses;
+create policy expenses_insert on public.group_expenses for insert with check (public.is_member(group_id));
+drop policy if exists expenses_update on public.group_expenses;
+create policy expenses_update on public.group_expenses for update
+  using (public.is_member(group_id)) with check (public.is_member(group_id));
+
+-- ---------- Invitaciones ----------
+-- Ver un grupo por su código (antes de ser miembro): nombre y miembros, sin gastos.
+create or replace function public.get_invite(code text)
+returns json language sql stable security definer set search_path = public as $$
+  select json_build_object(
+    'id', g.id, 'name', g.name, 'kind', g.kind,
+    'already', exists (select 1 from public.group_members m where m.group_id = g.id and m.user_id = auth.uid()),
+    'members', coalesce((select json_agg(json_build_object('id', m.id, 'name', m.name, 'claimed', m.user_id is not null) order by m.created_at)
+                         from public.group_members m where m.group_id = g.id), '[]'::json))
+  from public.groups g where g.invite_code = lower(trim(code));
+$$;
+
+-- Unirse: tomar un miembro que el creador ya nombró, o agregarse con un nombre nuevo.
+create or replace function public.join_group(code text, member uuid default null, new_name text default null)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare g uuid; mid uuid;
+begin
+  if auth.uid() is null then raise exception 'Necesitas iniciar sesión'; end if;
+  select id into g from public.groups where invite_code = lower(trim(code));
+  if g is null then raise exception 'Código no válido'; end if;
+  select id into mid from public.group_members where group_id = g and user_id = auth.uid();
+  if mid is not null then return g; end if;
+  if member is not null then
+    update public.group_members set user_id = auth.uid()
+      where id = member and group_id = g and user_id is null returning id into mid;
+    if mid is null then raise exception 'Ese nombre ya fue tomado por otra persona'; end if;
+  else
+    if coalesce(trim(new_name), '') = '' then raise exception 'Falta tu nombre'; end if;
+    insert into public.group_members(group_id, name, user_id) values (g, left(trim(new_name), 40), auth.uid());
+  end if;
+  return g;
+end $$;
+
+-- Salir de un grupo: el miembro queda en el grupo (con su historial) pero sin cuenta asociada.
+create or replace function public.leave_group(gid uuid)
+returns void language sql security definer set search_path = public as $$
+  update public.group_members set user_id = null where group_id = gid and user_id = auth.uid();
+$$;
+
+revoke all on function public.get_invite(text) from public, anon;
+revoke all on function public.join_group(text, uuid, text) from public, anon;
+revoke all on function public.leave_group(uuid) from public, anon;
+grant execute on function public.get_invite(text) to authenticated;
+grant execute on function public.join_group(text, uuid, text) to authenticated;
+grant execute on function public.leave_group(uuid) to authenticated;
+grant execute on function public.is_member(uuid) to authenticated;

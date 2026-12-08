@@ -46,21 +46,57 @@
     ['subs', 'Suscripciones', '#7FC6C6'], ['shop', 'Compras', '#D99CB8'], ['other', 'Otros', '#93AAB9'],
   ].map(([id, name, color]) => ({ id, name, color }));
   const INCOME_CAT = { id: 'inc', name: 'Ingreso', color: '#6F7D8E' };
+  const BIZ_CAT = { id: 'biz', name: 'Negocio', color: '#BFA97A' };
 
+  // Versión del formato de datos. Las actualizaciones solo AGREGAN campos: nunca se borra ni reinicia lo guardado.
+  const DATA_VERSION = 2;
   const defaults = () => ({
-    v: 1, tx: [], cats: CAT_DEFAULTS.map((c) => ({ ...c })), rules: {}, fixed: [], settles: [],
-    settings: { salary: 0, payday: 1, limits: { day: 0, week: 0, month: 0 }, partner: '', share: 50, theme: 'auto', onboarded: false },
-    alerts: {}, fixedDone: {},
+    v: DATA_VERSION, tx: [], cats: CAT_DEFAULTS.map((c) => ({ ...c })), rules: {}, fixed: [], settles: [],
+    settings: { name: '', salary: 0, payday: 1, limits: { day: 0, week: 0, month: 0 }, partner: '', share: 50, theme: 'auto', onboarded: false },
+    alerts: {}, fixedDone: {}, deleted: {},
+    groups: [], groupFixedDone: {},
+    biz: null, bizTx: [],
+    meta: { updatedAt: 0, lastSync: 0 },
   });
+  function migrate(p) {
+    const d = defaults();
+    const out = { ...d, ...p, settings: { ...d.settings, ...p.settings, limits: { ...d.settings.limits, ...(p.settings || {}).limits } }, meta: { ...d.meta, ...p.meta } };
+    if ((p.v || 1) < 2) {
+      // v1 → v2: marca de edición por movimiento (para sincronizar sin perder nada)
+      out.tx = (out.tx || []).map((t) => ({ ...t, u: t.u || t.created || Date.now() }));
+      out.fixed = (out.fixed || []).map((f) => ({ ...f, u: f.u || Date.now() }));
+    }
+    out.v = DATA_VERSION;
+    return out;
+  }
   function load() {
-    try { const p = JSON.parse(localStorage.getItem(KEY)); if (p && p.v) { const d = defaults(); return { ...d, ...p, settings: { ...d.settings, ...p.settings, limits: { ...d.settings.limits, ...(p.settings || {}).limits } } }; } } catch (e) {}
-    return defaults();
+    let raw = null;
+    try { raw = localStorage.getItem(KEY); } catch (e) {}
+    if (!raw) return defaults();
+    try {
+      const p = JSON.parse(raw);
+      if (!p || typeof p !== 'object') throw new Error('formato');
+      if ((p.v || 1) < DATA_VERSION) { try { localStorage.setItem(`${KEY}-respaldo-v${p.v || 1}`, raw); } catch (e) {} }
+      return migrate(p);
+    } catch (e) {
+      // nunca perder datos: si algo no se puede leer, se guarda una copia aparte antes de seguir
+      try { localStorage.setItem(`${KEY}-ilegible-${Date.now()}`, raw); } catch (e2) {}
+      return defaults();
+    }
   }
   let state = load();
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+  try { if (localStorage.getItem(KEY) && JSON.parse(localStorage.getItem(KEY)).v !== DATA_VERSION) localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  let onSaved = () => {};
+  const save = (opts = {}) => {
+    if (!opts.silent) state.meta.updatedAt = Date.now();
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    if (!opts.silent) onSaved();
+  };
+  const touch = (o) => { o.u = Date.now(); return o; };
+  const markDeleted = (id) => { state.deleted[id] = Date.now(); };
   const snapshot = () => JSON.stringify(state);
   const S = () => state.settings;
-  const catOf = (id) => id === 'inc' ? INCOME_CAT : (state.cats.find((c) => c.id === id) || state.cats.find((c) => c.id === 'other') || CAT_DEFAULTS[8]);
+  const catOf = (id) => id === 'inc' ? INCOME_CAT : id === 'biz' ? BIZ_CAT : (state.cats.find((c) => c.id === id) || state.cats.find((c) => c.id === 'other') || CAT_DEFAULTS[8]);
   const partnerName = () => S().partner.trim() || 'tu pareja';
 
   // ---------- Periodos (de día de pago a día de pago) ----------
@@ -84,8 +120,10 @@
 
   // lo que me corresponde de un movimiento
   const mine = (t) => t.shared ? Math.round(t.amount * (t.split ?? S().share) / 100) : t.amount;
-  const spentBetween = (a, b) => state.tx.filter((t) => t.type === 'gasto' && inRange(t, a, b)).reduce((s, t) => s + mine(t), 0);
-  const incomeBetween = (a, b) => state.tx.filter((t) => t.type === 'ingreso' && inRange(t, a, b)).reduce((s, t) => s + t.amount, 0);
+  // Todos los movimientos personales: los propios + tu parte de los grupos + el negocio (si eliges "todo junto")
+  const allTx = () => state.tx.concat(groupTx(), bizPersonalTx());
+  const spentBetween = (a, b) => allTx().filter((t) => t.type === 'gasto' && inRange(t, a, b)).reduce((s, t) => s + mine(t), 0);
+  const incomeBetween = (a, b) => allTx().filter((t) => t.type === 'ingreso' && inRange(t, a, b)).reduce((s, t) => s + t.amount, 0);
 
   // ---------- Clasificación automática ----------
   const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9& ]+/g, ' ').replace(/\b\d+\b/g, ' ').replace(/\s+/g, ' ').trim();
@@ -169,7 +207,8 @@
 
   // ---------- Movimientos ----------
   function addTx(p, source = 'manual') {
-    const t = { id: uid(), date: p.date || dayKey(), amount: Math.round(p.amount), type: p.type || 'gasto', merchant: p.merchant || '', note: p.note || '', cat: p.cat || guessCat(p.merchant, p.type), source, shared: !!p.shared, paidBy: p.paidBy || 'yo', split: p.split ?? S().share, created: Date.now() };
+    const t = { id: uid(), date: p.date || dayKey(), amount: Math.round(p.amount), type: p.type || 'gasto', merchant: p.merchant || '', note: p.note || '', cat: p.cat || guessCat(p.merchant, p.type), source, created: Date.now(), u: Date.now() };
+    if (p.shared) Object.assign(t, { shared: true, paidBy: p.paidBy || 'yo', split: p.split ?? S().share });
     state.tx.push(t);
     return t;
   }
@@ -185,7 +224,8 @@
       const d = new Date(t.getFullYear(), t.getMonth(), Math.min(f.day, daysIn(t.getFullYear(), t.getMonth())));
       if (d > t) return;
       if (f.created && dayKey(d) < f.created.slice(0, 7) + '-01') return;
-      addTx({ amount: f.amount, merchant: f.name, cat: f.cat, date: dayKey(d), shared: f.shared, paidBy: 'yo' }, 'fijo');
+      if (f.group) { ensureGroupFixed(f, k, dayKey(d)); return; }
+      addTx({ amount: f.amount, merchant: f.name, cat: f.cat, date: dayKey(d), shared: f.shared, paidBy: 'yo', split: f.split }, 'fijo');
       state.fixedDone[k] = true; added++;
     });
     if (added) save();
@@ -240,17 +280,20 @@
   $('#toast-undo').addEventListener('click', () => { if (undoSnap) { state = JSON.parse(undoSnap); save(); renderAll(); } $('#toast').classList.remove('show'); });
 
   // ---------- Pestañas ----------
-  const TITLES = { home: 'Inicio', list: 'Movimientos', shared: 'Pareja', settings: 'Ajustes' };
+  const TITLES = { home: 'Inicio', list: 'Movimientos', shared: 'Compartidos', biz: 'Negocio', settings: 'Ajustes' };
   let tab = 'home';
   function showTab(t) {
     tab = t;
     $$('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + t));
     $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
     $('#title').textContent = TITLES[t];
-    $('#fab').classList.toggle('hidden', t === 'settings');
+    $('#fab').classList.toggle('hidden', t === 'settings' || (t === 'biz' && !state.biz) || (t === 'shared' && !openGroupId));
+    $('#btn-settings').classList.toggle('on', t === 'settings');
     window.scrollTo(0, 0);
     render();
+    if (t === 'shared') refreshGroups();
   }
+  $('#btn-settings').addEventListener('click', () => showTab(tab === 'settings' ? 'home' : 'settings'));
   $$('.tabbar button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
   $$('[data-go]').forEach((b) => b.addEventListener('click', () => { showTab(b.dataset.go); if (b.dataset.focus === 'limits') setTimeout(() => $('#limits-sec').scrollIntoView({ behavior: 'smooth' }), 50); }));
 
@@ -263,12 +306,13 @@
     const c = catOf(t.cat);
     const sub = [t.type === 'ingreso' ? 'Ingreso' : c.name];
     if (t.shared) sub.push(t.paidBy === 'pareja' ? `pagó ${partnerName()}` : 'en conjunto');
+    if (t.virtual === 'group') sub.push(t.paidByMe ? 'pagaste tú' : `pagó ${t.payer}`);
     if (t.source && t.source !== 'manual') sub.push(t.source);
     const sign = t.type === 'ingreso' ? '+' : '';
     return `<div class="tx" data-id="${t.id}">
       <div class="ic" style="background:${c.color}">${esc((t.merchant || c.name).trim().charAt(0).toUpperCase())}</div>
       <div class="t"><b>${esc(t.merchant || c.name)}</b><span>${esc(sub.join(' · '))}</span></div>
-      <div class="a ${t.type === 'ingreso' ? 'in' : ''}">${sign}${money(t.amount)}${t.shared && t.type === 'gasto' ? `<small>tu parte ${money(mine(t))}</small>` : ''}</div>
+      <div class="a ${t.type === 'ingreso' ? 'in' : ''}">${sign}${money(t.amount)}${t.shared && t.type === 'gasto' ? `<small>tu parte ${money(mine(t))}</small>` : ''}${t.virtual === 'group' && t.total !== t.amount ? `<small>tu parte de ${money(t.total)}</small>` : ''}</div>
     </div>`;
   }
 
@@ -321,14 +365,14 @@
 
     // categorías
     const by = {};
-    state.tx.filter((t) => t.type === 'gasto' && inRange(t, c.start, c.end)).forEach((t) => { by[t.cat] = (by[t.cat] || 0) + mine(t); });
+    allTx().filter((t) => t.type === 'gasto' && inRange(t, c.start, c.end)).forEach((t) => { by[t.cat] = (by[t.cat] || 0) + mine(t); });
     const rows = Object.entries(by).sort((a, b) => b[1] - a[1]);
     $('#cats').innerHTML = rows.length ? rows.map(([id, v]) => {
       const ct = catOf(id);
       return `<div class="cat-row"><span class="dot" style="background:${ct.color}"></span><div class="nm">${esc(ct.name)}<div class="bar"><i style="width:${v / rows[0][1] * 100}%;background:${ct.color}"></i></div></div><div class="amt">${money(v)}<small>${Math.round(v / spent * 100)} %</small></div></div>`;
     }).join('') : '<div class="empty">Sin gastos en este periodo.</div>';
 
-    const recent = state.tx.filter((t) => inRange(t, c.start, c.end)).sort(sortTx).slice(0, 5);
+    const recent = allTx().filter((t) => inRange(t, c.start, c.end)).sort(sortTx).slice(0, 5);
     $('#recent').innerHTML = recent.length ? recent.map(txRow).join('') : '<div class="empty">Toca + para registrar un gasto, o el botón de arriba para pegar una notificación del banco.</div>';
   }
 
@@ -341,8 +385,8 @@
     const c = cycle(lper), q = norm($('#search').value);
     $('#lper-title').textContent = cycleTitle(c);
     $('#lper-next').disabled = lper >= 0;
-    let list = state.tx.filter((t) => inRange(t, c.start, c.end));
-    if (q) list = state.tx.filter((t) => norm(t.merchant + ' ' + t.note + ' ' + catOf(t.cat).name).includes(q));
+    let list = allTx().filter((t) => inRange(t, c.start, c.end));
+    if (q) list = allTx().filter((t) => norm(t.merchant + ' ' + t.note + ' ' + catOf(t.cat).name).includes(q));
     list.sort(sortTx);
     if (!list.length) { $('#tx-list').innerHTML = `<div class="empty">${q ? 'Sin resultados.' : 'Sin movimientos en este periodo.'}</div>`; return; }
     const groups = {};
@@ -352,9 +396,19 @@
       return `<div class="day-h"><span>${fmtDay(d)}</span><span>${tot ? money(tot) : ''}</span></div><div class="card list" style="margin-top:4px">${ts.map(txRow).join('')}</div>`;
     }).join('');
   }
-  document.addEventListener('click', (e) => { const r = e.target.closest('.tx[data-id]'); if (r && !r.closest('dialog')) openTx(state.tx.find((t) => t.id === r.dataset.id)); });
+  document.addEventListener('click', (e) => {
+    const r = e.target.closest('.tx[data-id]'); if (!r || r.closest('dialog')) return;
+    const id = r.dataset.id;
+    if (id.startsWith('g:')) { const [, gid, eid] = id.split(':'); openGroupExpense(gid, eid); return; }
+    if (id.startsWith('b:')) { openBizTx(id.slice(2)); return; }
+    if (id.startsWith('bt:')) { openBizTx(id.slice(3)); return; }
+    const t = state.tx.find((x) => x.id === id);
+    if (t && t.bizRef) { openBizTx(t.bizRef); return; }
+    if (t) openTx(t);
+  });
 
-  // ---------- Pareja ----------
+  // ---------- Pareja (versión anterior, solo en este teléfono) ----------
+  const hasLegacy = () => state.tx.some((t) => t.shared) || state.settles.length > 0;
   function sharedNet() {
     let net = 0; // positivo: tu pareja te debe
     state.tx.filter((t) => t.shared && t.type === 'gasto').forEach((t) => {
@@ -364,7 +418,10 @@
     state.settles.forEach((s) => { net += s.payer === 'pareja' ? -s.amount : s.amount; });
     return Math.round(net);
   }
-  function renderShared() {
+  function renderLegacy() {
+    $('#legacy-box').classList.toggle('hidden', !hasLegacy());
+    $$('.partner-sec').forEach((el) => el.classList.toggle('hidden', !hasLegacy()));
+    if (!hasLegacy()) return;
     const net = sharedNet(), p = partnerName();
     const P = p.charAt(0).toUpperCase() + p.slice(1);
     $('#balance').innerHTML = `<div class="small muted">${net === 0 ? 'Están a mano' : net > 0 ? `${esc(P)} te debe` : `Le debes a ${esc(p)}`}</div>
@@ -373,14 +430,14 @@
     $('#settle')?.addEventListener('click', () => {
       const snap = snapshot();
       state.settles.push({ id: uid(), date: dayKey(), amount: Math.abs(net), payer: net > 0 ? 'pareja' : 'yo' });
-      save(); renderShared(); toast('Cuentas saldadas', snap);
+      save(); renderLegacy(); toast('Cuentas saldadas', snap);
     });
     $('#set-partner')?.addEventListener('click', () => { showTab('settings'); setTimeout(() => $('#s-partner').focus(), 80); });
     const c = cycle(0);
     const list = state.tx.filter((t) => t.shared && inRange(t, c.start, c.end)).sort(sortTx);
     const tot = list.reduce((s, t) => s + t.amount, 0);
     $('#shared-total').textContent = list.length ? `${money(tot)} este mes` : '';
-    $('#shared-list').innerHTML = list.length ? list.map(txRow).join('') : '<div class="empty">Al registrar un gasto, activa “Gasto en conjunto” para dividirlo.</div>';
+    $('#shared-list').innerHTML = list.length ? list.map(txRow).join('') : '<div class="empty">Sin gastos en conjunto este mes.</div>';
   }
 
   // ---------- Hoja de movimiento ----------
@@ -397,7 +454,7 @@
     txType = b.dataset.v;
     $$('#tx-type button').forEach((x) => x.classList.toggle('on', x === b));
     if (txType === 'gasto' && (!txCat || txCat === 'inc')) txCat = guessCat($('#tx-merchant').value);
-    $('#tx-shared-wrap').classList.toggle('hidden', txType === 'ingreso');
+    renderTxGroup();
     renderTxCats();
   });
   $('#tx-merchant').addEventListener('input', () => {
@@ -410,7 +467,32 @@
     el.value = n ? n.toLocaleString('es-CL') : '';
   });
   moneyInput($('#tx-amount'));
-  $('#tx-shared').addEventListener('change', () => $('#tx-shared-box').classList.toggle('hidden', !$('#tx-shared').checked));
+  // compartir un gasto nuevo en un grupo
+  let txGPaid = null, txGSplit = [];
+  function renderTxGroup() {
+    const usable = state.groups.filter((g) => g.me);
+    const show = !editing && txType === 'gasto' && usable.length > 0;
+    $('#tx-group-wrap').classList.toggle('hidden', !show);
+    const g = show && state.groups.find((x) => x.id === $('#tx-group').value);
+    $('#tx-group-box').classList.toggle('hidden', !g);
+    if (!g) return;
+    if (!g.members.some((m) => m.id === txGPaid)) txGPaid = g.me;
+    txGSplit = txGSplit.filter((id) => g.members.some((m) => m.id === id));
+    if (!txGSplit.length) txGSplit = g.members.map((m) => m.id);
+    $('#tx-gpaid').innerHTML = g.members.map((m) => `<button type="button" data-m="${m.id}" class="${m.id === txGPaid ? 'on' : ''}">${esc(memberLabel(g, m))}</button>`).join('');
+    $('#tx-gsplit').innerHTML = g.members.map((m) => `<button type="button" data-m="${m.id}" class="${txGSplit.includes(m.id) ? 'on' : ''}">${esc(memberLabel(g, m))}</button>`).join('');
+    const amt = pesos($('#tx-amount').value);
+    $('#tx-gsplit-info').textContent = amt && txGSplit.length ? `· ${money(amt / txGSplit.length)} c/u` : '';
+  }
+  $('#tx-group').addEventListener('change', () => { txGPaid = null; txGSplit = []; renderTxGroup(); });
+  $('#tx-gpaid').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { txGPaid = b.dataset.m; renderTxGroup(); } });
+  $('#tx-gsplit').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-m]'); if (!b) return;
+    const id = b.dataset.m;
+    txGSplit = txGSplit.includes(id) ? (txGSplit.length > 1 ? txGSplit.filter((x) => x !== id) : txGSplit) : txGSplit.concat(id);
+    renderTxGroup();
+  });
+  $('#tx-amount').addEventListener('input', () => { if (!$('#tx-group-box').classList.contains('hidden')) renderTxGroup(); });
 
   function openTx(t) {
     editing = t || null;
@@ -422,12 +504,9 @@
     $('#tx-merchant').value = t ? t.merchant : '';
     $('#tx-note').value = t ? t.note : '';
     $('#tx-date').value = t ? t.date : dayKey();
-    $('#tx-shared').checked = !!(t && t.shared);
-    $('#tx-shared-box').classList.toggle('hidden', !$('#tx-shared').checked);
-    $('#tx-shared-wrap').classList.toggle('hidden', txType === 'ingreso');
-    $('#tx-partner-lbl').textContent = S().partner ? `con ${S().partner}` : '';
-    fillSelect($('#tx-paid'), [['yo', 'Yo'], ['pareja', esc(S().partner || 'Mi pareja')]], t ? t.paidBy : 'yo');
-    fillSelect($('#tx-split'), [0, 25, 30, 40, 50, 60, 70, 75, 100].map((v) => [v, v + ' %']), t ? (t.split ?? S().share) : S().share);
+    fillSelect($('#tx-group'), [['', 'No, es solo mío']].concat(state.groups.filter((g) => g.me).map((g) => [g.id, esc(g.name)])), '');
+    txGPaid = null; txGSplit = [];
+    renderTxGroup();
     $('#tx-del').classList.toggle('hidden', !t);
     if (!txCat && txType === 'gasto') { txCat = guessCat(''); guessedCat = txCat; }
     renderTxCats();
@@ -443,11 +522,18 @@
     const data = {
       amount, type: txType, merchant: $('#tx-merchant').value.trim(), note: $('#tx-note').value.trim(),
       date: $('#tx-date').value || dayKey(), cat: txType === 'ingreso' ? 'inc' : (txCat || 'other'),
-      shared: txType === 'gasto' && $('#tx-shared').checked, paidBy: $('#tx-paid').value, split: +$('#tx-split').value,
     };
     // aprender la categoría del comercio
     if (data.type === 'gasto' && data.merchant) { const k = ruleKey(data.merchant); if (k) state.rules[k] = data.cat; }
-    if (editing) Object.assign(editing, data); else addTx(data, 'manual');
+    const gid = !editing && txType === 'gasto' ? $('#tx-group').value : '';
+    if (gid) {
+      const g = state.groups.find((x) => x.id === gid);
+      save();
+      addGroupExpense(g, { description: data.merchant || catOf(data.cat).name, amount, paid_by: txGPaid || g.me, split: evenSplit(amount, txGSplit), cat: data.cat, date: data.date })
+        .then(() => toast(`Gasto agregado a ${g.name}`)).catch((err) => toast(err.message));
+      return;
+    }
+    if (editing) touch(Object.assign(editing, data)); else addTx(data, 'manual');
     save();
     const alert = data.type === 'gasto' ? checkAlerts() : '';
     renderAll();
@@ -457,6 +543,7 @@
     if (!editing) return;
     const snap = snapshot();
     state.tx = state.tx.filter((t) => t !== editing);
+    markDeleted(editing.id);
     save(); $('#tx-sheet').close(); renderAll(); toast('Movimiento borrado', snap);
   });
 
@@ -541,6 +628,8 @@
   $('#s-theme').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; S().theme = b.dataset.t; save(); applyTheme(); renderSettings(); });
 
   function renderSettings() {
+    renderAccount();
+    renderLegacy();
     setMoneyField($('#s-salary'), S().salary);
     setMoneyField($('#s-lday'), S().limits.day);
     setMoneyField($('#s-lweek'), S().limits.week);
@@ -559,7 +648,7 @@
     // gastos fijos
     $('#fixed-list').innerHTML = state.fixed.length ? state.fixed.map((f) => {
       const c = catOf(f.cat);
-      return `<div class="tx" data-fx="${f.id}"><div class="ic" style="background:${c.color}">${esc(f.name.charAt(0).toUpperCase())}</div><div class="t"><b>${esc(f.name)}</b><span>Día ${f.day} · ${esc(c.name)}${f.shared ? ' · en conjunto' : ''}</span></div><div class="a">${money(f.amount)}</div></div>`;
+      return `<div class="tx" data-fx="${f.id}"><div class="ic" style="background:${c.color}">${esc(f.name.charAt(0).toUpperCase())}</div><div class="t"><b>${esc(f.name)}</b><span>Día ${f.day} · ${esc(c.name)}${f.group && groupById(f.group) ? ' · ' + esc(groupById(f.group).name) : f.shared ? ' · en conjunto' : ''}</span></div><div class="a">${money(f.amount)}</div></div>`;
     }).join('') : '<div class="empty" style="padding:12px">Arriendo, cuentas o suscripciones: se registran solos cada mes.</div>';
   }
   $('#cat-list').addEventListener('change', (e) => {
@@ -574,7 +663,7 @@
     if (state.cats.length <= 1) return;
     const snap = snapshot();
     const fallback = state.cats.find((c) => c.id === 'other' && c.id !== id) || state.cats.find((c) => c.id !== id);
-    state.tx.forEach((t) => { if (t.cat === id) t.cat = fallback.id; });
+    state.tx.forEach((t) => { if (t.cat === id) touch(t).cat = fallback.id; });
     state.fixed.forEach((f) => { if (f.cat === id) f.cat = fallback.id; });
     Object.keys(state.rules).forEach((k) => { if (state.rules[k] === id) delete state.rules[k]; });
     state.cats = state.cats.filter((c) => c.id !== id);
@@ -598,7 +687,9 @@
     $('#fx-name').value = f ? f.name : '';
     $('#fx-amount').value = f ? f.amount.toLocaleString('es-CL') : '';
     fillSelect($('#fx-day'), dayOpts, f ? f.day : new Date().getDate());
-    $('#fx-shared').checked = !!(f && f.shared);
+    const gs = state.groups.filter((g) => g.me);
+    $('#fx-group-wrap').classList.toggle('hidden', !gs.length);
+    fillSelect($('#fx-group'), [['', 'No, es solo mío']].concat(gs.map((g) => [g.id, esc(g.name)])), (f && f.group) || '');
     $('#fx-del').classList.toggle('hidden', !f);
     renderFxCats();
     $('#fixed-sheet').showModal();
@@ -609,13 +700,14 @@
     if (e.submitter?.value !== 'save') return;
     const name = $('#fx-name').value.trim(), amount = pesos($('#fx-amount').value);
     if (!name || !amount) { e.preventDefault(); (name ? $('#fx-amount') : $('#fx-name')).focus(); return; }
-    const data = { name, amount, day: +$('#fx-day').value, cat: fxCat, shared: $('#fx-shared').checked };
-    if (fxEditing) Object.assign(fxEditing, data); else state.fixed.push({ id: uid(), created: dayKey(), ...data });
+    const data = { name, amount, day: +$('#fx-day').value, cat: fxCat, group: $('#fx-group').value || null };
+    if (fxEditing) touch(Object.assign(fxEditing, data)); else state.fixed.push({ id: uid(), created: dayKey(), u: Date.now(), ...data });
     save(); ensureFixed(); renderAll(); toast(fxEditing ? 'Gasto fijo actualizado' : 'Gasto fijo agregado; se registrará cada mes');
   });
   $('#fx-del').addEventListener('click', () => {
     const snap = snapshot();
     state.fixed = state.fixed.filter((f) => f !== fxEditing);
+    markDeleted(fxEditing.id);
     save(); $('#fixed-sheet').close(); renderAll(); toast('Gasto fijo borrado', snap);
   });
 
@@ -633,6 +725,872 @@
     e.target.value = '';
   });
 
+  // =====================================================================
+  // ---------- Servidor: cuentas, respaldo en la nube y grupos ----------
+  // =====================================================================
+  const CFG = window.DELTA_CONFIG || {};
+  let api = null, user = null;
+  const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
+  // id estable a partir de un texto (para que un gasto fijo no se duplique entre teléfonos)
+  function hashUuid(str) {
+    let h1 = 0x811c9dc5, h2 = 0x1b873593, out = '';
+    for (let r = 0; r < 4; r++) {
+      for (let i = 0; i < str.length; i++) { h1 = Math.imul(h1 ^ str.charCodeAt(i), 16777619); h2 = Math.imul(h2 ^ (str.charCodeAt(i) + r), 2246822507); }
+      out += ((h1 ^ h2) >>> 0).toString(16).padStart(8, '0');
+    }
+    return `${out.slice(0, 8)}-${out.slice(8, 12)}-4${out.slice(13, 16)}-a${out.slice(17, 20)}-${out.slice(20, 32)}`;
+  }
+  function errText(e) {
+    const m = String((e && e.message) || e || '');
+    if (/Invalid login credentials/i.test(m)) return 'Correo o contraseña incorrectos';
+    if (/already registered|already been registered/i.test(m)) return 'Ese correo ya tiene cuenta: inicia sesión';
+    if (/Password should be at least/i.test(m)) return 'La contraseña debe tener al menos 6 caracteres';
+    if (/Email not confirmed/i.test(m)) return 'Confirma tu correo (revisa tu bandeja) y vuelve a intentar';
+    if (/valid email|invalid email|Unable to validate email/i.test(m)) return 'Revisa el correo, parece que no es válido';
+    if (/rate limit|too many/i.test(m)) return 'Demasiados intentos; espera un momento';
+    if (/Failed to fetch|NetworkError|network|Load failed/i.test(m)) return 'Sin conexión; inténtalo de nuevo';
+    return m || 'Algo salió mal';
+  }
+  function makeApi() {
+    if (window.DELTA_MOCK) return window.DELTA_MOCK;
+    if (!(CFG.supabaseUrl && CFG.supabaseKey && window.supabase)) return null;
+    const c = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'delta-finance-auth' } });
+    const chk = ({ data, error }) => { if (error) throw new Error(errText(error)); return data; };
+    const toUser = (u) => u && { id: u.id, email: u.email, name: (u.user_metadata && u.user_metadata.name) || '' };
+    const byDate = (a, b) => String(a.created_at).localeCompare(String(b.created_at));
+    return {
+      async session() { const { data } = await c.auth.getSession(); return toUser(data.session && data.session.user); },
+      async signUp(email, password, name) { const d = chk(await c.auth.signUp({ email, password, options: { data: { name } } })); return { user: d.session ? toUser(d.user) : null, needsConfirm: !d.session }; },
+      async signIn(email, password) { return toUser(chk(await c.auth.signInWithPassword({ email, password })).user); },
+      async signOut() { await c.auth.signOut(); },
+      async resetPassword(email) { chk(await c.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
+      async updatePassword(password) { chk(await c.auth.updateUser({ password })); },
+      async getBackup() { return chk(await c.from('backups').select('data, updated_at').maybeSingle()); },
+      async putBackup(data) { chk(await c.from('backups').upsert({ user_id: user.id, data, updated_at: new Date().toISOString() })); },
+      async listGroups() {
+        const gs = chk(await c.from('groups').select('id,name,kind,invite_code,created_by,created_at,group_members(id,name,user_id,created_at),group_expenses(*)').order('created_at'));
+        return gs.map((g) => ({ id: g.id, name: g.name, kind: g.kind, invite_code: g.invite_code, created_by: g.created_by, members: (g.group_members || []).sort(byDate), expenses: g.group_expenses || [] }));
+      },
+      async createGroup(g, names, myName) {
+        const row = chk(await c.from('groups').insert({ name: g.name, kind: g.kind }).select('id').single());
+        chk(await c.from('group_members').insert([{ group_id: row.id, name: myName, user_id: user.id }].concat(names.map((n) => ({ group_id: row.id, name: n })))));
+        return row.id;
+      },
+      async updateGroup(id, patch) { chk(await c.from('groups').update(patch).eq('id', id)); },
+      async addMembers(gid, names) { if (names.length) chk(await c.from('group_members').insert(names.map((n) => ({ group_id: gid, name: n })))); },
+      async renameMember(id, name) { chk(await c.from('group_members').update({ name }).eq('id', id)); },
+      async deleteMember(id) { chk(await c.from('group_members').delete().eq('id', id)); },
+      async getInvite(code) { return chk(await c.rpc('get_invite', { code })); },
+      async joinGroup(code, member, newName) { return chk(await c.rpc('join_group', { code, member: member || null, new_name: newName || null })); },
+      async leaveGroup(gid) { chk(await c.rpc('leave_group', { gid })); },
+      async saveExpense(e) { chk(await c.from('group_expenses').upsert({ ...e, updated_at: new Date().toISOString() })); },
+      onAuth(cb) { c.auth.onAuthStateChange((ev, s) => cb(toUser(s && s.user), ev)); },
+    };
+  }
+
+  // ---------- Respaldo personal y sincronización entre teléfonos ----------
+  let syncTimer = null, syncing = false, pendingRender = false;
+  onSaved = () => { if (user && api) { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(), 2500); } };
+  function personalData() { const { groups, ...rest } = state; return rest; }
+  function mergeById(a, b, del) {
+    const m = new Map();
+    (a || []).concat(b || []).forEach((x) => {
+      if (!x || !x.id || del[x.id]) return;
+      const cur = m.get(x.id);
+      if (!cur || (x.u || 0) > (cur.u || 0)) m.set(x.id, x);
+    });
+    return [...m.values()];
+  }
+  // Une lo del teléfono con lo de la nube sin perder movimientos de ninguno de los dos lados
+  function mergeState(local, remote) {
+    const newer = (remote.meta.updatedAt || 0) > (local.meta.updatedAt || 0) ? remote : local;
+    const older = newer === local ? remote : local;
+    const del = { ...remote.deleted, ...local.deleted };
+    const out = migrate({ ...older, ...newer });
+    out.deleted = del;
+    ['tx', 'fixed', 'settles', 'bizTx'].forEach((k) => { out[k] = mergeById(local[k], remote[k], del); });
+    ['alerts', 'fixedDone', 'groupFixedDone', 'rules'].forEach((k) => { out[k] = { ...(older[k] || {}), ...(newer[k] || {}) }; });
+    out.groups = local.groups;
+    out.meta = { ...local.meta, updatedAt: Math.max(local.meta.updatedAt || 0, remote.meta.updatedAt || 0), owner: local.meta.owner };
+    return out;
+  }
+  function setSyncIcon(on) { $('#btn-sync').classList.toggle('hidden', !on); }
+  const busyUI = () => !!document.querySelector('dialog[open]') || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+  function softRender() { if (busyUI()) pendingRender = true; else { pendingRender = false; renderAll(); } }
+  document.addEventListener('close', () => { if (pendingRender) setTimeout(softRender, 50); }, true);
+  async function syncNow(opts = {}) {
+    if (!api || !user) return;
+    if (syncing) { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(), 1500); return; }
+    syncing = true; setSyncIcon(true);
+    try {
+      const before = JSON.stringify(personalData());
+      // si el teléfono tenía datos de otra cuenta, se guardan aparte y no se mezclan
+      if (state.meta.owner && state.meta.owner !== user.id) {
+        try { localStorage.setItem(`${KEY}-otra-cuenta-${Date.now()}`, JSON.stringify(state)); } catch (e) {}
+        const keepTheme = S().theme;
+        state = defaults(); S().theme = keepTheme; S().onboarded = true;
+      }
+      state.meta.owner = user.id;
+      const remote = await api.getBackup();
+      if (remote && remote.data) state = mergeState(state, migrate(remote.data));
+      state.meta.lastSync = Date.now();
+      save({ silent: true });
+      await api.putBackup(personalData());
+      if (JSON.stringify(personalData()) !== before) softRender(); else renderAccount();
+    } catch (e) {
+      if (opts.loud) toast(errText(e));
+    } finally { syncing = false; setSyncIcon(false); }
+  }
+
+  // ---------- Grupos ----------
+  const KINDS = [['pareja', 'Pareja', '#D99CB8'], ['viaje', 'Viaje', '#6EA1C0'], ['casa', 'Casa / roomies', '#8FB996'], ['familia', 'Familia', '#E6B98A'], ['amigos', 'Amigos', '#B79CD9'], ['otro', 'Otro', '#93AAB9']];
+  const kindOf = (k) => KINDS.find((x) => x[0] === k) || KINDS[5];
+  let openGroupId = null, groupsLoaded = false;
+  const groupById = (id) => state.groups.find((g) => g.id === id);
+  const memberById = (g, id) => g.members.find((m) => m.id === id);
+  const memberLabel = (g, m) => (m.id === g.me ? `${m.name} (tú)` : m.name);
+  const liveExpenses = (g) => g.expenses.filter((e) => !e.deleted);
+  function evenSplit(amount, ids) {
+    const n = ids.length, base = Math.floor(amount / n), out = {};
+    let rem = amount - base * n;
+    ids.forEach((id) => { out[id] = base + (rem > 0 ? 1 : 0); rem--; });
+    return out;
+  }
+  function groupBalances(g) {
+    const bal = {};
+    g.members.forEach((m) => { bal[m.id] = 0; });
+    liveExpenses(g).forEach((e) => {
+      bal[e.paid_by] = (bal[e.paid_by] || 0) + Number(e.amount);
+      Object.entries(e.split || {}).forEach(([mid, v]) => { bal[mid] = (bal[mid] || 0) - Number(v); });
+    });
+    return bal; // positivo: al resto le debe a esa persona
+  }
+  function settlePlan(bal) {
+    const cred = [], debt = [];
+    Object.entries(bal).forEach(([id, v]) => { if (v > 0) cred.push([id, v]); else if (v < 0) debt.push([id, -v]); });
+    cred.sort((a, b) => b[1] - a[1]); debt.sort((a, b) => b[1] - a[1]);
+    const plan = [];
+    let i = 0, j = 0;
+    while (i < debt.length && j < cred.length) {
+      const amt = Math.min(debt[i][1], cred[j][1]);
+      if (amt > 0) plan.push({ from: debt[i][0], to: cred[j][0], amount: amt });
+      debt[i][1] -= amt; cred[j][1] -= amt;
+      if (debt[i][1] <= 0) i++;
+      if (cred[j][1] <= 0) j++;
+    }
+    return plan;
+  }
+  // tu parte de cada gasto de grupo aparece en tus movimientos personales
+  function groupTx() {
+    const out = [];
+    state.groups.forEach((g) => {
+      if (!g.me) return;
+      liveExpenses(g).forEach((e) => {
+        if (e.kind !== 'gasto') return;
+        const share = Number((e.split || {})[g.me] || 0);
+        if (!share) return;
+        const payer = memberById(g, e.paid_by);
+        out.push({ id: `g:${g.id}:${e.id}`, date: e.date, amount: share, total: Number(e.amount), type: 'gasto', merchant: e.description || 'Gasto del grupo', note: '', cat: e.cat || guessCat(e.description), source: g.name, virtual: 'group', paidByMe: e.paid_by === g.me, payer: payer ? payer.name : '', created: Date.parse(e.updated_at) || 0 });
+      });
+    });
+    return out;
+  }
+  async function refreshGroups() {
+    if (!api || !user) return;
+    try {
+      const list = await api.listGroups();
+      const before = JSON.stringify(state.groups);
+      state.groups = list.map((g) => ({ ...g, me: (g.members.find((m) => m.user_id === user.id) || {}).id || null }));
+      groupsLoaded = true;
+      save({ silent: true });
+      if (JSON.stringify(state.groups) !== before) { runGroupFixed(); softRender(); } else renderGroups();
+    } catch (e) { renderGroups(); }
+  }
+  function myBalanceText(v) {
+    if (Math.abs(v) < 1) return ['a mano', ''];
+    return v > 0 ? ['te deben', 'pos'] : ['debes', 'neg'];
+  }
+  function renderGroups() {
+    renderLegacy();
+    const acc = $('#groups-account'), list = $('#groups-list');
+    $('#groups-actions').classList.toggle('hidden', !(api && user));
+    if (!api) {
+      acc.innerHTML = `<div class="card intro"><h3>Gastos compartidos</h3><p class="muted small">Pronto podrás crear grupos con tu pareja, familia o amigos. Falta conectar el servidor.</p></div>`;
+      list.innerHTML = ''; showGroupView(false); return;
+    }
+    if (!user) {
+      acc.innerHTML = `<div class="card intro"><h3>Comparte gastos</h3><p class="muted small">Crea grupos para tu pareja, la casa, la familia o un viaje. Cada uno ve los gastos desde su teléfono y Delta calcula quién le debe a quién.</p><div class="row-btns"><button class="btn primary" data-auth="signup">Crear cuenta</button><button class="btn" data-auth="login">Iniciar sesión</button></div></div>`;
+      list.innerHTML = ''; showGroupView(false); return;
+    }
+    acc.innerHTML = '';
+    if (openGroupId && groupById(openGroupId)) { showGroupView(true); renderGroupDetail(); return; }
+    showGroupView(false);
+    list.innerHTML = state.groups.length ? state.groups.map((g) => {
+      const k = kindOf(g.kind);
+      const bal = g.me ? groupBalances(g)[g.me] || 0 : 0;
+      const [lbl, cls] = myBalanceText(bal);
+      return `<div class="card gcard" data-g="${g.id}"><div class="gk" style="background:${k[2]}">${esc(g.name.charAt(0).toUpperCase())}</div>
+        <div class="gt"><b>${esc(g.name)}</b><span>${esc(k[1])} · ${g.members.length} ${g.members.length === 1 ? 'persona' : 'personas'}</span></div>
+        <div class="ga ${cls}"><small>${lbl}</small>${Math.abs(bal) >= 1 ? money(Math.abs(bal)) : ''}</div></div>`;
+    }).join('') : `<div class="card intro"><p class="muted small" style="margin:0">${groupsLoaded ? 'Aún no tienes grupos. Crea uno o únete con el código que te envíen.' : 'Cargando tus grupos…'}</p></div>`;
+  }
+  function showGroupView(on) {
+    $('#group-view').classList.toggle('hidden', !on);
+    $('#groups-view').classList.toggle('hidden', on);
+    if (tab === 'shared') $('#fab').classList.toggle('hidden', !on);
+  }
+  $('#groups-list').addEventListener('click', (e) => { const c = e.target.closest('[data-g]'); if (c) { openGroupId = c.dataset.g; renderGroups(); window.scrollTo(0, 0); refreshGroups(); } });
+  $('#group-back').addEventListener('click', () => { openGroupId = null; renderGroups(); });
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-auth]'); if (b) openAuth(b.dataset.auth); });
+
+  function renderGroupDetail() {
+    const g = groupById(openGroupId); if (!g) return;
+    const k = kindOf(g.kind), bal = groupBalances(g);
+    const mine = g.me ? bal[g.me] || 0 : 0;
+    const [lbl, cls] = myBalanceText(mine);
+    $('#group-head').innerHTML = `<div class="gh-top"><div class="gk" style="background:${k[2]}">${esc(g.name.charAt(0).toUpperCase())}</div><div><h2>${esc(g.name)}</h2><span class="small muted">${esc(k[1])}</span></div></div>
+      <div class="gh-bal ${cls}"><span class="small muted">${Math.abs(mine) < 1 ? 'Estás a mano' : lbl === 'te deben' ? 'Te deben' : 'Debes'}</span><b>${Math.abs(mine) >= 1 ? money(Math.abs(mine)) : ''}</b></div>
+      <div class="gh-members">${g.members.map((m) => { const v = bal[m.id] || 0; return `<span class="mchip ${m.user_id ? '' : 'pending'}">${esc(memberLabel(g, m))} <i class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${Math.abs(v) >= 1 ? (v > 0 ? '+' : '−') + short(Math.abs(v)).replace('$', '$') : '±0'}</i></span>`; }).join('')}</div>
+      ${g.members.some((m) => !m.user_id) ? '<p class="small muted" style="margin:8px 2px 0">Las personas en gris aún no se unen. Invítalas con el botón de abajo.</p>' : ''}
+      <div class="row-btns"><button class="btn primary" id="g-invite">Invitar</button><button class="btn" id="g-edit">Editar</button></div>`;
+    $('#g-invite').addEventListener('click', () => shareInvite(g));
+    $('#g-edit').addEventListener('click', () => openGroupSheet(g));
+    const plan = settlePlan(bal);
+    $('#group-settle').innerHTML = plan.length ? plan.map((p) => `<div class="settle-row"><span><b>${esc(memberLabel(g, memberById(g, p.from) || { name: '?' }))}</b> le paga a <b>${esc(memberLabel(g, memberById(g, p.to) || { name: '?' }))}</b></span><span class="amt">${money(p.amount)}</span><button class="link" data-pay="${p.from}|${p.to}|${p.amount}">Registrar</button></div>`).join('') : '<div class="empty" style="padding:10px">Están todos a mano.</div>';
+    const ex = liveExpenses(g).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.updated_at).localeCompare(String(a.updated_at)));
+    const total = ex.filter((e) => e.kind === 'gasto').reduce((s, e) => s + Number(e.amount), 0);
+    $('#group-total').textContent = total ? `${money(total)} en total` : '';
+    if (!ex.length) { $('#group-list').innerHTML = '<div class="card"><div class="empty">Toca + para agregar el primer gasto del grupo.</div></div>'; return; }
+    const byDay = {};
+    ex.forEach((e) => (byDay[e.date] = byDay[e.date] || []).push(e));
+    $('#group-list').innerHTML = Object.entries(byDay).map(([d, es]) => `<div class="day-h"><span>${fmtDay(d)}</span></div><div class="card list" style="margin-top:4px">${es.map((e) => groupRow(g, e)).join('')}</div>`).join('');
+  }
+  function groupRow(g, e) {
+    const payer = memberById(g, e.paid_by) || { name: '?' };
+    if (e.kind === 'pago') {
+      const to = memberById(g, Object.keys(e.split || {})[0]) || { name: '?' };
+      return `<div class="tx" data-id="g:${g.id}:${e.id}"><div class="ic" style="background:var(--surface-3);color:var(--text)">⇄</div><div class="t"><b>${esc(payer.name)} le pagó a ${esc(to.name)}</b><span>Pago</span></div><div class="a">${money(Number(e.amount))}</div></div>`;
+    }
+    const c = catOf(e.cat || guessCat(e.description));
+    const n = Object.keys(e.split || {}).length;
+    const share = g.me ? Number((e.split || {})[g.me] || 0) : 0;
+    return `<div class="tx" data-id="g:${g.id}:${e.id}"><div class="ic" style="background:${c.color}">${esc((e.description || '?').charAt(0).toUpperCase())}</div>
+      <div class="t"><b>${esc(e.description || 'Gasto')}</b><span>Pagó ${esc(e.paid_by === g.me ? 'tú' : payer.name)} · entre ${n}</span></div>
+      <div class="a">${money(Number(e.amount))}${share ? `<small>tu parte ${money(share)}</small>` : ''}</div></div>`;
+  }
+  $('#group-settle').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pay]'); if (!b) return;
+    const [from, to, amount] = b.dataset.pay.split('|');
+    openGroupExpense(openGroupId, null, { kind: 'pago', paid_by: from, to, amount: +amount });
+  });
+  async function shareInvite(g) {
+    const link = `${location.origin}${location.pathname}?unirse=${g.invite_code}`;
+    const text = `Te invito a "${g.name}" en Delta Finance para compartir gastos.\n\n1. Abre este link: ${link}\n2. Crea tu cuenta o inicia sesión.\n3. Elige tu nombre en la lista.\n\nCódigo: ${g.invite_code}`;
+    try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(text); toast('Invitación copiada: pégala en WhatsApp o donde quieras'); } catch (e) { toast(`Código del grupo: ${g.invite_code}`); }
+  }
+
+  // nuevo grupo / editar
+  let grpEditing = null, grpKind = 'pareja';
+  function memberInputRow(name = '', id = '', me = false) {
+    return `<div class="member-row" data-id="${id}"><input value="${esc(name)}" placeholder="${me ? 'Tu nombre' : 'Nombre'}" autocomplete="off" ${me ? 'data-me="1"' : ''}>${me ? '<span class="small muted">tú</span>' : '<button type="button" aria-label="Quitar">×</button>'}</div>`;
+  }
+  function openGroupSheet(g) {
+    if (!user) { openAuth('signup'); return; }
+    grpEditing = g || null; grpKind = g ? g.kind : 'pareja';
+    $('#grp-h').textContent = g ? 'Editar grupo' : 'Nuevo grupo';
+    $('#grp-save').textContent = g ? 'Guardar' : 'Crear grupo';
+    $('#grp-name').value = g ? g.name : '';
+    $('#grp-kind').innerHTML = KINDS.map(([k, n]) => `<button type="button" data-k="${k}" class="${k === grpKind ? 'on' : ''}">${n}</button>`).join('');
+    $('#grp-members').innerHTML = g
+      ? g.members.map((m) => memberInputRow(m.name, m.id, m.id === g.me)).join('')
+      : memberInputRow(S().name || user.name || '', '', true) + memberInputRow();
+    $('#grp-leave').classList.toggle('hidden', !g);
+    $('#group-sheet').showModal();
+    if (!g) setTimeout(() => $('#grp-name').focus(), 60);
+  }
+  $('#new-group').addEventListener('click', () => openGroupSheet());
+  $('#grp-kind').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; grpKind = b.dataset.k; $$('#grp-kind button').forEach((x) => x.classList.toggle('on', x === b)); });
+  $('#grp-add-member').addEventListener('click', () => { $('#grp-members').insertAdjacentHTML('beforeend', memberInputRow()); const ins = $$('#grp-members input'); ins[ins.length - 1].focus(); });
+  $('#grp-members').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const row = b.closest('.member-row'), id = row.dataset.id;
+    if (id && grpEditing && liveExpenses(grpEditing).some((x) => x.paid_by === id || (x.split || {})[id] != null)) { toast('No se puede quitar: tiene gastos en el grupo'); return; }
+    if (id && grpEditing && (memberById(grpEditing, id) || {}).user_id) { toast('Esa persona ya se unió; puede salir ella desde su teléfono'); return; }
+    row.classList.add('removed'); row.style.display = 'none';
+  });
+  $('#group-form').addEventListener('submit', async (e) => {
+    if (e.submitter && e.submitter.value !== 'save') return;
+    e.preventDefault();
+    const name = $('#grp-name').value.trim();
+    if (!name) { $('#grp-name').focus(); return; }
+    const rows = $$('#grp-members .member-row').map((r) => ({ id: r.dataset.id, name: r.querySelector('input').value.trim(), me: !!r.querySelector('[data-me]'), removed: r.classList.contains('removed') }));
+    const meRow = rows.find((r) => r.me);
+    if (!meRow || !meRow.name) { toast('Escribe tu nombre'); return; }
+    $('#grp-save').disabled = true;
+    try {
+      if (!grpEditing) {
+        const others = rows.filter((r) => !r.me && !r.removed && r.name).map((r) => r.name);
+        if (!S().name) { S().name = meRow.name; save(); }
+        const id = await api.createGroup({ name, kind: grpKind }, others, meRow.name);
+        $('#group-sheet').close();
+        openGroupId = id;
+        await refreshGroups();
+        toast('Grupo creado. Invita a los demás con "Invitar"');
+      } else {
+        const g = grpEditing;
+        if (name !== g.name || grpKind !== g.kind) await api.updateGroup(g.id, { name, kind: grpKind });
+        for (const r of rows) {
+          if (!r.id) continue;
+          const m = memberById(g, r.id);
+          if (r.removed) await api.deleteMember(r.id);
+          else if (m && r.name && r.name !== m.name) await api.renameMember(r.id, r.name);
+        }
+        await api.addMembers(g.id, rows.filter((r) => !r.id && !r.removed && r.name).map((r) => r.name));
+        $('#group-sheet').close();
+        await refreshGroups();
+        toast('Grupo actualizado');
+      }
+    } catch (err) { toast(errText(err)); }
+    finally { $('#grp-save').disabled = false; }
+  });
+  $('#grp-leave').addEventListener('click', async () => {
+    const g = grpEditing; if (!g) return;
+    if (!confirm(`¿Salir de "${g.name}"? Tus gastos quedan en el grupo, pero dejarás de verlo.`)) return;
+    try { await api.leaveGroup(g.id); $('#group-sheet').close(); openGroupId = null; await refreshGroups(); toast('Saliste del grupo'); } catch (err) { toast(errText(err)); }
+  });
+
+  // unirse con código o link
+  let joinInvite = null, joinMember = null, pendingJoin = null;
+  function codeFrom(v) { const m = String(v || '').match(/unirse=([a-z0-9]+)/i); return (m ? m[1] : String(v || '')).trim().toLowerCase(); }
+  function openJoin(code) {
+    if (!api) { toast('Los grupos aún no están disponibles'); return; }
+    if (!user) { pendingJoin = code || ''; openAuth('signup', 'Para unirte al grupo, crea tu cuenta o inicia sesión.'); return; }
+    joinInvite = null; joinMember = null;
+    $('#join-step1').classList.remove('hidden'); $('#join-step2').classList.add('hidden');
+    $('#join-msg').textContent = '';
+    $('#join-code').value = code || '';
+    $('#join-sheet').showModal();
+    if (code) findInvite(); else setTimeout(() => $('#join-code').focus(), 60);
+  }
+  async function findInvite() {
+    const code = codeFrom($('#join-code').value);
+    if (!code) return;
+    $('#join-msg').textContent = '';
+    try {
+      const inv = await api.getInvite(code);
+      if (!inv) { $('#join-msg').textContent = 'No encontré un grupo con ese código.'; return; }
+      if (inv.already) { $('#join-sheet').close(); openGroupId = inv.id; showTab('shared'); await refreshGroups(); toast(`Ya eres parte de ${inv.name}`); return; }
+      joinInvite = { ...inv, code };
+      $('#join-gname').textContent = inv.name;
+      const free = inv.members.filter((m) => !m.claimed);
+      $('#join-members').innerHTML = free.map((m) => `<button type="button" data-m="${m.id}">${esc(m.name)}</button>`).join('') + '<button type="button" data-m="new">No estoy en la lista</button>';
+      $('#join-step1').classList.add('hidden'); $('#join-step2').classList.remove('hidden');
+      $('#join-new').value = S().name || user.name || '';
+      $('#join-new-wrap').classList.add('hidden');
+      $('#join-go').disabled = true;
+    } catch (err) { $('#join-msg').textContent = errText(err); }
+  }
+  $('#join-group').addEventListener('click', () => openJoin());
+  $('#join-find').addEventListener('click', findInvite);
+  $('#join-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); findInvite(); } });
+  $('#join-members').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-m]'); if (!b) return;
+    joinMember = b.dataset.m;
+    $$('#join-members button').forEach((x) => x.classList.toggle('on', x === b));
+    $('#join-new-wrap').classList.toggle('hidden', joinMember !== 'new');
+    $('#join-go').disabled = false;
+  });
+  $('#join-go').addEventListener('click', async () => {
+    if (!joinInvite || !joinMember) return;
+    const newName = joinMember === 'new' ? $('#join-new').value.trim() : null;
+    if (joinMember === 'new' && !newName) { $('#join-new').focus(); return; }
+    $('#join-go').disabled = true;
+    try {
+      const gid = await api.joinGroup(joinInvite.code, joinMember === 'new' ? null : joinMember, newName);
+      $('#join-sheet').close();
+      openGroupId = gid; showTab('shared');
+      await refreshGroups();
+      toast(`Te uniste a ${joinInvite.name}`);
+    } catch (err) { $('#join-msg').textContent = errText(err); $('#join-go').disabled = false; }
+  });
+  function handleJoinParam() {
+    const q = new URLSearchParams(location.search);
+    const code = q.get('unirse');
+    if (!code) return;
+    history.replaceState(null, '', location.pathname);
+    showTab('shared');
+    openJoin(codeFrom(code));
+  }
+
+  // gasto del grupo o pago entre integrantes
+  let gx = null; // { g, e, kind, paid, split[], cat }
+  function renderGx() {
+    const { g, kind } = gx;
+    const pago = kind === 'pago';
+    $('#gx-h').textContent = pago ? 'Registrar pago' : (gx.e ? 'Editar gasto' : 'Gasto del grupo');
+    $('#gx-desc-wrap').classList.toggle('hidden', pago);
+    $('#gx-cat-wrap').classList.toggle('hidden', pago || !(gx.split.includes(g.me)));
+    $('#gx-paid-lbl').textContent = pago ? 'Quién pagó' : 'Pagó';
+    $('#gx-split-lbl').textContent = pago ? 'A quién le pagó' : 'Dividir entre';
+    $('#gx-paid').innerHTML = g.members.map((m) => `<button type="button" data-m="${m.id}" class="${m.id === gx.paid ? 'on' : ''}">${esc(memberLabel(g, m))}</button>`).join('');
+    $('#gx-split').innerHTML = g.members.map((m) => `<button type="button" data-m="${m.id}" class="${gx.split.includes(m.id) ? 'on' : ''}" ${pago && m.id === gx.paid ? 'disabled' : ''}>${esc(memberLabel(g, m))}</button>`).join('');
+    const amt = pesos($('#gx-amount').value);
+    $('#gx-split-info').textContent = !pago && amt && gx.split.length ? `${money(amt / gx.split.length)} por persona${gx.split.includes(g.me) ? '; tu parte se suma a tus movimientos' : ''}` : '';
+    $('#gx-cats').innerHTML = state.cats.map((c) => `<button type="button" data-c="${c.id}" class="${c.id === gx.cat ? 'on' : ''}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('');
+  }
+  function openGroupExpense(gid, eid, preset = {}) {
+    const g = groupById(gid); if (!g) return;
+    const e = eid ? g.expenses.find((x) => x.id === eid) : null;
+    const kind = e ? e.kind : preset.kind || 'gasto';
+    gx = {
+      g, e, kind,
+      paid: e ? e.paid_by : preset.paid_by || g.me || g.members[0].id,
+      split: e ? Object.keys(e.split || {}) : kind === 'pago' ? [preset.to].filter(Boolean) : g.members.map((m) => m.id),
+      cat: e ? e.cat || guessCat(e.description) : guessCat(''),
+    };
+    $('#gx-amount').value = e ? Number(e.amount).toLocaleString('es-CL') : preset.amount ? preset.amount.toLocaleString('es-CL') : '';
+    $('#gx-desc').value = e ? e.description : '';
+    $('#gx-date').value = e ? e.date : dayKey();
+    $('#gx-msg').textContent = '';
+    $('#gx-del').classList.toggle('hidden', !e);
+    renderGx();
+    $('#gx-sheet').showModal();
+    if (!e && !preset.amount) setTimeout(() => $('#gx-amount').focus(), 60);
+  }
+  moneyInput($('#gx-amount'));
+  $('#gx-amount').addEventListener('input', () => gx && renderGx());
+  $('#gx-desc').addEventListener('input', () => { if (gx && !gx.e) { gx.cat = guessCat($('#gx-desc').value); renderGx(); } });
+  $('#gx-paid').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-m]'); if (!b) return;
+    gx.paid = b.dataset.m;
+    if (gx.kind === 'pago') gx.split = gx.split.filter((id) => id !== gx.paid);
+    renderGx();
+  });
+  $('#gx-split').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-m]'); if (!b || b.disabled) return;
+    const id = b.dataset.m;
+    if (gx.kind === 'pago') gx.split = [id];
+    else gx.split = gx.split.includes(id) ? (gx.split.length > 1 ? gx.split.filter((x) => x !== id) : gx.split) : gx.split.concat(id);
+    renderGx();
+  });
+  $('#gx-cats').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) { gx.cat = b.dataset.c; renderGx(); } });
+  $('#gx-form').addEventListener('submit', async (e) => {
+    if (e.submitter && e.submitter.value !== 'save') return;
+    e.preventDefault();
+    const amount = pesos($('#gx-amount').value);
+    if (!amount) { $('#gx-amount').focus(); return; }
+    if (!gx.split.length) { $('#gx-msg').textContent = gx.kind === 'pago' ? 'Elige a quién le pagó' : 'Elige entre quiénes se divide'; return; }
+    const desc = $('#gx-desc').value.trim();
+    const row = {
+      id: gx.e ? gx.e.id : uuid(), group_id: gx.g.id, kind: gx.kind,
+      description: gx.kind === 'pago' ? 'Pago' : (desc || catOf(gx.cat).name),
+      amount, paid_by: gx.paid,
+      split: gx.kind === 'pago' ? { [gx.split[0]]: amount } : evenSplit(amount, gx.split),
+      cat: gx.kind === 'pago' ? null : gx.cat, date: $('#gx-date').value || dayKey(), deleted: false,
+    };
+    if (gx.kind === 'gasto' && desc) { const k = ruleKey(desc); if (k) { state.rules[k] = gx.cat; save(); } }
+    $('#gx-save').disabled = true;
+    try {
+      await api.saveExpense(row);
+      $('#gx-sheet').close();
+      await refreshGroups();
+      toast(gx.kind === 'pago' ? 'Pago registrado' : gx.e ? 'Gasto actualizado' : `Gasto de ${money(amount)} agregado`);
+      if (gx.kind === 'gasto') { const a = checkAlerts(); if (a) setTimeout(() => toast(a), 3300); }
+    } catch (err) { $('#gx-msg').textContent = errText(err); }
+    finally { $('#gx-save').disabled = false; }
+  });
+  $('#gx-del').addEventListener('click', async () => {
+    if (!gx || !gx.e) return;
+    try { await api.saveExpense({ ...gx.e, deleted: true }); $('#gx-sheet').close(); await refreshGroups(); toast('Borrado del grupo'); } catch (err) { $('#gx-msg').textContent = errText(err); }
+  });
+  async function addGroupExpense(g, f) {
+    if (!api || !user) throw new Error('Inicia sesión para compartir gastos');
+    await api.saveExpense({ id: uuid(), group_id: g.id, kind: 'gasto', deleted: false, ...f });
+    await refreshGroups();
+  }
+  // gastos fijos compartidos (arriendo con roomies, por ejemplo): uno por mes, sin duplicarse entre teléfonos
+  async function ensureGroupFixed(f, k, date) {
+    if (!api || !user || state.groupFixedDone[k]) return;
+    const g = groupById(f.group);
+    if (!g || !g.me) return;
+    state.groupFixedDone[k] = true; save();
+    try {
+      await api.saveExpense({ id: hashUuid(k), group_id: g.id, kind: 'gasto', description: f.name, amount: f.amount, paid_by: g.me, split: evenSplit(f.amount, g.members.map((m) => m.id)), cat: f.cat, date, deleted: false });
+    } catch (e) { delete state.groupFixedDone[k]; save(); }
+  }
+  function runGroupFixed() { if (user) ensureFixed(); }
+
+  // ---------- Cuenta ----------
+  let authMode = 'signup';
+  function openAuth(mode = 'signup', msg = '') {
+    if (!api) { toast('Las cuentas aún no están disponibles'); return; }
+    authMode = mode;
+    $('#auth-msg').textContent = msg; $('#auth-msg').style.color = msg ? 'var(--muted)' : 'var(--danger)';
+    $('#auth-name').value = S().name || '';
+    renderAuthMode();
+    $('#auth-sheet').showModal();
+  }
+  function renderAuthMode() {
+    $$('#auth-mode button').forEach((b) => b.classList.toggle('on', b.dataset.m === authMode));
+    $('#auth-h').textContent = authMode === 'signup' ? 'Crear cuenta' : 'Iniciar sesión';
+    $('#auth-go').textContent = authMode === 'signup' ? 'Crear cuenta' : 'Entrar';
+    $('#auth-name-wrap').classList.toggle('hidden', authMode !== 'signup');
+    $('#auth-pass').setAttribute('autocomplete', authMode === 'signup' ? 'new-password' : 'current-password');
+    $('#auth-forgot').classList.toggle('hidden', authMode !== 'login');
+  }
+  $('#auth-mode').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { authMode = b.dataset.m; $('#auth-msg').textContent = ''; renderAuthMode(); } });
+  async function afterLogin(u) {
+    user = u;
+    if (!S().name && u.name) S().name = u.name;
+    save({ silent: true });
+    renderAll();
+    await syncNow({ loud: true });
+    await refreshGroups();
+    if (pendingJoin !== null) { const c = pendingJoin; pendingJoin = null; openJoin(c); }
+  }
+  $('#auth-form').addEventListener('submit', async (e) => {
+    if (e.submitter && e.submitter.value !== 'save') return;
+    e.preventDefault();
+    const email = $('#auth-email').value.trim(), pass = $('#auth-pass').value, name = $('#auth-name').value.trim();
+    const msg = $('#auth-msg'); msg.style.color = 'var(--danger)';
+    if (!email || !pass) { msg.textContent = 'Escribe tu correo y contraseña'; return; }
+    if (authMode === 'signup' && !name) { msg.textContent = 'Escribe tu nombre'; $('#auth-name').focus(); return; }
+    $('#auth-go').disabled = true;
+    try {
+      if (authMode === 'signup') {
+        const r = await api.signUp(email, pass, name);
+        S().name = name; save();
+        if (r.needsConfirm) { msg.style.color = 'var(--muted)'; msg.textContent = 'Te enviamos un correo para confirmar tu cuenta. Confírmalo y vuelve aquí para entrar.'; authMode = 'login'; renderAuthMode(); return; }
+        $('#auth-sheet').close(); $('#auth-pass').value = '';
+        toast(`¡Listo, ${name}! Tu cuenta quedó creada`);
+        await afterLogin(r.user);
+      } else {
+        const u = await api.signIn(email, pass);
+        $('#auth-sheet').close(); $('#auth-pass').value = '';
+        toast('Sesión iniciada');
+        await afterLogin(u);
+      }
+    } catch (err) { msg.textContent = errText(err); }
+    finally { $('#auth-go').disabled = false; }
+  });
+  $('#auth-forgot').addEventListener('click', async () => {
+    const email = $('#auth-email').value.trim(), msg = $('#auth-msg');
+    if (!email) { msg.style.color = 'var(--danger)'; msg.textContent = 'Escribe tu correo arriba'; return; }
+    try { await api.resetPassword(email); msg.style.color = 'var(--muted)'; msg.textContent = 'Te enviamos un correo para crear una contraseña nueva.'; } catch (err) { msg.style.color = 'var(--danger)'; msg.textContent = errText(err); }
+  });
+  function ago(ms) {
+    if (!ms) return 'nunca';
+    const s = Math.round((Date.now() - ms) / 1000);
+    if (s < 60) return 'recién';
+    if (s < 3600) return `hace ${Math.round(s / 60)} min`;
+    if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
+    return new Date(ms).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' });
+  }
+  function renderAccount() {
+    const box = $('#account-card');
+    if (!api) { box.innerHTML = `<div class="set-row"><label for="acc-name">Tu nombre</label><input id="acc-name" value="${esc(S().name)}" placeholder="Opcional" style="text-align:right"></div><p class="small muted" style="margin:8px 2px 0">Las cuentas y el respaldo en la nube llegan pronto. Mientras, tus datos quedan en este teléfono; puedes exportar un respaldo abajo.</p>`; }
+    else if (!user) { box.innerHTML = `<p class="small muted" style="margin:2px 2px 10px">Crea una cuenta para respaldar tus datos, usarlos en otro teléfono y compartir gastos en grupos.</p><div class="row-btns" style="margin-top:0"><button class="btn primary" data-auth="signup">Crear cuenta</button><button class="btn" data-auth="login">Iniciar sesión</button></div>`; }
+    else {
+      box.innerHTML = `<div class="set-row"><label for="acc-name">Tu nombre</label><input id="acc-name" value="${esc(S().name)}" style="text-align:right"></div>
+        <div class="set-row"><label>Correo</label><span class="muted small">${esc(user.email)}</span></div>
+        <div class="set-row"><label>Respaldo en la nube</label><span class="muted small">${syncing ? 'sincronizando…' : ago(state.meta.lastSync)}</span></div>
+        <div class="row-btns"><button class="btn" id="acc-sync">Sincronizar ahora</button><button class="btn danger" id="acc-out">Cerrar sesión</button></div>`;
+      $('#acc-sync').addEventListener('click', async () => { await syncNow({ loud: true }); await refreshGroups(); toast('Todo al día'); });
+      $('#acc-out').addEventListener('click', async () => {
+        if (!confirm('¿Cerrar sesión? Tus datos se quedan en este teléfono y en tu cuenta.')) return;
+        await syncNow();
+        try { await api.signOut(); } catch (e) {}
+        user = null; state.groups = []; openGroupId = null; groupsLoaded = false; save({ silent: true });
+        renderAll(); toast('Sesión cerrada');
+      });
+    }
+    const nm = $('#acc-name');
+    if (nm) nm.addEventListener('change', () => { S().name = nm.value.trim(); save(); });
+  }
+
+  // =====================================================================
+  // ---------- Negocio ----------
+  // =====================================================================
+  const BIZ_TYPES = [
+    { id: 'barberia', name: 'Barbería / peluquería', items: [['Corte de pelo', 8000], ['Barba', 5000], ['Corte + barba', 12000], ['Lavado y peinado', 4000]], costs: ['Arriendo del local', 'Productos', 'Herramientas', 'Luz y agua', 'Publicidad'] },
+    { id: 'ropa', name: 'Venta de ropa', items: [['Polera', 12000], ['Pantalón', 22000], ['Polerón', 25000], ['Accesorio', 6000]], costs: ['Mercadería', 'Envíos', 'Bolsas y empaque', 'Publicidad', 'Comisiones de pago'] },
+    { id: 'pasteleria', name: 'Pastelería / comida', items: [['Torta', 25000], ['Kuchen', 12000], ['Cupcakes (6)', 9000], ['Galletas (docena)', 4000]], costs: ['Ingredientes', 'Gas y luz', 'Envases', 'Delivery', 'Publicidad'] },
+    { id: 'belleza', name: 'Belleza / uñas', items: [['Manicure', 12000], ['Pedicure', 15000], ['Uñas acrílicas', 20000]], costs: ['Insumos', 'Arriendo', 'Herramientas', 'Publicidad'] },
+    { id: 'servicios', name: 'Servicios / clases', items: [['Hora de servicio', 20000], ['Clase particular', 15000], ['Proyecto', 150000]], costs: ['Software', 'Transporte', 'Materiales', 'Publicidad'] },
+    { id: 'artesania', name: 'Artesanía / manualidades', items: [['Pieza pequeña', 8000], ['Pieza grande', 25000]], costs: ['Materiales', 'Ferias', 'Envíos', 'Publicidad'] },
+    { id: 'otro', name: 'Otro', items: [], costs: ['Insumos', 'Arriendo', 'Publicidad', 'Transporte', 'Otros'] },
+  ];
+  const METHODS = ['Efectivo', 'Débito', 'Crédito', 'Transferencia'];
+  const bizType = (id) => BIZ_TYPES.find((t) => t.id === id) || BIZ_TYPES[BIZ_TYPES.length - 1];
+  const B = () => state.biz;
+  const liveBiz = () => state.bizTx;
+  // con "todo junto", ventas y costos aparecen en tus movimientos personales
+  function bizPersonalTx() {
+    if (!B() || B().mode !== 'junto') return [];
+    return liveBiz().filter((t) => t.type !== 'retiro').map((t) => ({
+      id: `b:${t.id}`, date: t.date, amount: t.amount, type: t.type === 'venta' ? 'ingreso' : 'gasto',
+      merchant: t.type === 'venta' ? bizSaleName(t) : t.cat || 'Costo del negocio', note: t.note || '',
+      cat: t.type === 'venta' ? 'inc' : 'biz', source: B().name, virtual: 'biz', created: t.created || 0,
+    }));
+  }
+  const bizItem = (id) => B() && B().items.find((i) => i.id === id);
+  function bizSaleName(t) { const it = bizItem(t.itemId); const n = it ? it.name : t.desc || 'Venta'; return t.qty > 1 ? `${n} ×${t.qty}` : n; }
+
+  // asistente
+  let wiz = null;
+  function openWizard() {
+    const b = B();
+    wiz = b
+      ? { step: 0, edit: true, name: b.name, type: b.type, items: b.items.map((i) => ({ ...i })), costs: b.costCats.slice(), allCosts: [...new Set(b.costCats.concat(bizType(b.type).costs))], goal: b.goal || 0, mode: b.mode, touchedItems: true }
+      : { step: 0, edit: false, name: '', type: null, items: [], costs: [], allCosts: [], goal: 0, mode: 'separado', touchedItems: false };
+    $('#wiz-name').value = wiz.name;
+    $('#wiz-goal').value = wiz.goal ? wiz.goal.toLocaleString('es-CL') : '';
+    $('#biz-wizard').classList.remove('hidden');
+    renderWizard();
+  }
+  function renderWizard() {
+    $$('.wiz-step').forEach((s) => s.classList.toggle('on', +s.dataset.step === wiz.step));
+    $('#wiz-dots').innerHTML = [0, 1, 2, 3, 4].map((i) => `<i class="${i <= wiz.step ? 'on' : ''}"></i>`).join('');
+    $('#wiz-back').style.visibility = wiz.step ? 'visible' : 'hidden';
+    $('#wiz-next').textContent = wiz.step === 4 ? (wiz.edit ? 'Guardar' : 'Crear negocio') : 'Siguiente';
+    $('#wiz-types').innerHTML = BIZ_TYPES.map((t) => `<button type="button" data-t="${t.id}" class="${t.id === wiz.type ? 'on' : ''}">${esc(t.name)}</button>`).join('');
+    if (wiz.step === 2) $('#wiz-items').innerHTML = wiz.items.map((it, i) => `<div class="item-row" data-i="${i}"><input class="nm" value="${esc(it.name)}" placeholder="Producto o servicio" autocomplete="off"><input class="pr" value="${it.price ? it.price.toLocaleString('es-CL') : ''}" placeholder="$ precio" inputmode="numeric"><button type="button" aria-label="Quitar">×</button></div>`).join('') || '<p class="small muted">Agrega lo que vendes; también puedes registrar ventas sin producto.</p>';
+    if (wiz.step === 3) $('#wiz-costs').innerHTML = wiz.allCosts.map((c) => `<button type="button" data-c="${esc(c)}" class="${wiz.costs.includes(c) ? 'on' : ''}">${esc(c)}</button>`).join('');
+    $$('#wiz-mode button').forEach((b) => b.classList.toggle('on', b.dataset.m === wiz.mode));
+  }
+  function readWizItems() {
+    if (wiz.step !== 2) return;
+    wiz.items = $$('#wiz-items .item-row').map((r) => {
+      const prev = wiz.items[+r.dataset.i] || {};
+      return { id: prev.id || uid(), name: r.querySelector('.nm').value.trim(), price: pesos(r.querySelector('.pr').value) };
+    });
+  }
+  $('#biz-start').addEventListener('click', openWizard);
+  $('#biz-edit').addEventListener('click', openWizard);
+  $('#wiz-close').addEventListener('click', () => { $('#biz-wizard').classList.add('hidden'); wiz = null; });
+  $('#wiz-types').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-t]'); if (!b) return;
+    wiz.type = b.dataset.t;
+    const t = bizType(wiz.type);
+    if (!wiz.touchedItems) wiz.items = t.items.map(([name, price]) => ({ id: uid(), name, price }));
+    if (!wiz.edit) { wiz.costs = t.costs.slice(); wiz.allCosts = t.costs.slice(); }
+    else wiz.allCosts = [...new Set(wiz.allCosts.concat(t.costs))];
+    renderWizard();
+  });
+  $('#wiz-items').addEventListener('input', (e) => { wiz.touchedItems = true; if (e.target.classList.contains('pr')) { const n = pesos(e.target.value); e.target.value = n ? n.toLocaleString('es-CL') : ''; } });
+  $('#wiz-items').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; readWizItems(); wiz.items.splice(+b.closest('.item-row').dataset.i, 1); wiz.touchedItems = true; renderWizard(); });
+  $('#wiz-add-item').addEventListener('click', () => { readWizItems(); wiz.items.push({ id: uid(), name: '', price: 0 }); wiz.touchedItems = true; renderWizard(); const n = $$('#wiz-items .nm'); n[n.length - 1].focus(); });
+  $('#wiz-costs').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; const c = b.dataset.c; wiz.costs = wiz.costs.includes(c) ? wiz.costs.filter((x) => x !== c) : wiz.costs.concat(c); renderWizard(); });
+  $('#wiz-cost-add').addEventListener('click', () => { const v = $('#wiz-cost-new').value.trim(); if (!v) return; if (!wiz.allCosts.includes(v)) wiz.allCosts.push(v); if (!wiz.costs.includes(v)) wiz.costs.push(v); $('#wiz-cost-new').value = ''; renderWizard(); });
+  $('#wiz-mode').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { wiz.mode = b.dataset.m; renderWizard(); } });
+  moneyInput($('#wiz-goal'));
+  $('#wiz-back').addEventListener('click', () => { readWizItems(); if (wiz.step > 0) { wiz.step--; renderWizard(); } });
+  $('#wiz-next').addEventListener('click', () => {
+    readWizItems();
+    if (wiz.step === 0) { wiz.name = $('#wiz-name').value.trim(); if (!wiz.name) { $('#wiz-name').focus(); return; } }
+    if (wiz.step === 1 && !wiz.type) { toast('Elige a qué se dedica (o "Otro")'); return; }
+    if (wiz.step < 4) { wiz.step++; renderWizard(); return; }
+    wiz.goal = pesos($('#wiz-goal').value);
+    const snap = snapshot();
+    const items = wiz.items.filter((i) => i.name);
+    const costCats = wiz.costs.length ? wiz.costs : ['Otros'];
+    state.biz = touch({ ...(B() || { created: dayKey() }), name: wiz.name, type: wiz.type, items, costCats, goal: wiz.goal, mode: wiz.mode });
+    save();
+    $('#biz-wizard').classList.add('hidden');
+    const edited = wiz.edit; wiz = null;
+    renderAll(); showTab('biz');
+    toast(edited ? 'Negocio actualizado' : `¡${state.biz.name} está listo! Toca un producto para registrar una venta`, edited ? snap : null);
+  });
+
+  // panel
+  let bper = 0;
+  $('#bper-prev').addEventListener('click', () => { bper--; renderBiz(); });
+  $('#bper-next').addEventListener('click', () => { if (bper < 0) { bper++; renderBiz(); } });
+  function bizMonth(off) { const t = new Date(); const s = new Date(t.getFullYear(), t.getMonth() + off, 1); const e = new Date(s.getFullYear(), s.getMonth() + 1, 0); return { start: dayKey(s), end: dayKey(e), startD: s }; }
+  function bizBalance() { return liveBiz().reduce((s, t) => s + (t.type === 'venta' ? t.amount : -t.amount), 0); }
+  function renderBiz() {
+    const b = B();
+    $('#biz-empty').classList.toggle('hidden', !!b);
+    $('#biz-view').classList.toggle('hidden', !b);
+    if (tab === 'biz') $('#fab').classList.toggle('hidden', !b);
+    if (!b) return;
+    $('#biz-name').textContent = b.name;
+    $('#biz-type').textContent = `${bizType(b.type).name} · ${b.mode === 'junto' ? 'finanzas junto a las tuyas' : 'finanzas separadas'}`;
+    const m = bizMonth(bper);
+    $('#bper-title').textContent = m.startD.toLocaleDateString('es-CL', { month: 'long', year: 'numeric' });
+    $('#bper-next').disabled = bper >= 0;
+    const tx = liveBiz().filter((t) => t.date >= m.start && t.date <= m.end);
+    const sales = tx.filter((t) => t.type === 'venta'), costs = tx.filter((t) => t.type === 'costo');
+    const V = sales.reduce((s, t) => s + t.amount, 0), C = costs.reduce((s, t) => s + t.amount, 0), G = V - C;
+    let h = `<div class="lbl">Ganancia del mes</div><div class="big ${G < 0 ? 'neg' : ''}">${money(G)}</div><div class="sub">Ventas ${money(V)} · Costos ${money(C)}</div>`;
+    if (b.goal) { const p = Math.min(100, V / b.goal * 100); h += `<div class="bar ${p >= 100 ? '' : ''}"><i style="width:${p}%"></i></div><div class="hero-row"><span>Meta de ventas ${money(b.goal)}</span><span>${Math.round(V / b.goal * 100)} %</span></div>`; }
+    $('#biz-hero').innerHTML = h;
+    $('#biz-quick').innerHTML = b.items.map((i) => `<button type="button" data-q="${i.id}">${esc(i.name)}${i.price ? ` <small>${money(i.price)}</small>` : ''}</button>`).join('') || '<span class="small muted">Agrega productos en "Editar" para vender con un toque.</span>';
+    $('#biz-withdraw').classList.toggle('hidden', b.mode === 'junto');
+    // estadísticas
+    const n = sales.length, avg = n ? V / n : 0;
+    const top = {};
+    sales.forEach((t) => { const k = bizItem(t.itemId) ? bizItem(t.itemId).name : t.desc || 'Otros'; top[k] = (top[k] || 0) + t.amount; });
+    const topRows = Object.entries(top).sort((a, c) => c[1] - a[1]).slice(0, 4);
+    const byMethod = {};
+    sales.forEach((t) => { byMethod[t.method || 'Efectivo'] = (byMethod[t.method || 'Efectivo'] || 0) + t.amount; });
+    const caja = bizBalance();
+    $('#biz-stats').innerHTML = `<div class="stat-grid"><div><span>Ventas</span><b>${n}</b></div><div><span>Ticket promedio</span><b>${money(avg)}</b></div>${b.mode === 'separado' ? `<div><span>Disponible del negocio</span><b class="${caja < 0 ? 'neg' : ''}">${money(caja)}</b></div>` : ''}</div>
+      ${topRows.length ? `<h3 style="margin:14px 0 4px">Lo más vendido</h3>${topRows.map(([k, v]) => `<div class="cat-row"><span class="dot" style="background:var(--ok)"></span><div class="nm">${esc(k)}<div class="bar"><i style="width:${v / topRows[0][1] * 100}%"></i></div></div><div class="amt">${money(v)}</div></div>`).join('')}` : ''}
+      ${Object.keys(byMethod).length ? `<p class="small muted" style="margin:10px 2px 0">${Object.entries(byMethod).map(([k, v]) => `${k} ${money(v)}`).join(' · ')}</p>` : ''}`;
+    // lista
+    const list = tx.slice().sort((a, c) => c.date.localeCompare(a.date) || (c.created || 0) - (a.created || 0));
+    if (!list.length) { $('#biz-list').innerHTML = '<div class="card"><div class="empty">Sin movimientos este mes. Toca un producto o el + para registrar una venta.</div></div>'; return; }
+    const byDay = {};
+    list.forEach((t) => (byDay[t.date] = byDay[t.date] || []).push(t));
+    $('#biz-list').innerHTML = Object.entries(byDay).map(([d, ts]) => {
+      const day = ts.reduce((s, t) => s + (t.type === 'venta' ? t.amount : t.type === 'costo' ? -t.amount : 0), 0);
+      return `<div class="day-h"><span>${fmtDay(d)}</span><span>${day ? (day > 0 ? '+' : '') + money(day) : ''}</span></div><div class="card list" style="margin-top:4px">${ts.map(bizRow).join('')}</div>`;
+    }).join('');
+  }
+  function bizRow(t) {
+    if (t.type === 'venta') return `<div class="tx" data-id="bt:${t.id}"><div class="ic" style="background:var(--ok);color:var(--on-active)">+</div><div class="t"><b>${esc(bizSaleName(t))}</b><span>Venta · ${esc(t.method || 'Efectivo')}${t.note ? ' · ' + esc(t.note) : ''}</span></div><div class="a in">+${money(t.amount)}</div></div>`;
+    if (t.type === 'costo') return `<div class="tx" data-id="bt:${t.id}"><div class="ic" style="background:${BIZ_CAT.color}">−</div><div class="t"><b>${esc(t.cat || 'Costo')}</b><span>Costo${t.note ? ' · ' + esc(t.note) : ''}</span></div><div class="a">−${money(t.amount)}</div></div>`;
+    return `<div class="tx" data-id="bt:${t.id}"><div class="ic" style="background:var(--surface-3);color:var(--text)">↗</div><div class="t"><b>Retiro para ti</b><span>Pasó a tus finanzas personales</span></div><div class="a">${money(t.amount)}</div></div>`;
+  }
+  // venta rápida con un toque
+  $('#biz-quick').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-q]'); if (!b) return;
+    const it = bizItem(b.dataset.q); if (!it) return;
+    if (!it.price) { openSale(null, it.id); return; }
+    const snap = snapshot();
+    state.bizTx.push({ id: uid(), type: 'venta', itemId: it.id, desc: it.name, qty: 1, price: it.price, amount: it.price, method: B().lastMethod || 'Efectivo', date: dayKey(), note: '', created: Date.now(), u: Date.now() });
+    save(); renderBiz(); renderHome();
+    b.classList.add('pulse'); setTimeout(() => b.classList.remove('pulse'), 400);
+    toast(`Venta: ${it.name} ${money(it.price)}`, snap);
+  });
+  // hoja de venta
+  let saleEditing = null, saleItem = null, saleMethod = 'Efectivo';
+  function renderSaleSheet() {
+    const items = B().items;
+    $('#sale-items').innerHTML = items.map((i) => `<button type="button" data-i="${i.id}" class="${i.id === saleItem ? 'on' : ''}">${esc(i.name)}</button>`).join('') + `<button type="button" data-i="" class="${!saleItem ? 'on' : ''}">Otro</button>`;
+    $('#sale-other-wrap').classList.toggle('hidden', !!saleItem);
+    $('#sale-method').innerHTML = METHODS.map((m) => `<button type="button" data-m="${m}" class="${m === saleMethod ? 'on' : ''}">${m}</button>`).join('');
+    const tot = pesos($('#sale-price').value) * Math.max(1, pesos($('#sale-qty').value) || 1);
+    $('#sale-total').textContent = tot ? `Total ${money(tot)}` : '';
+  }
+  function openSale(t, itemId) {
+    saleEditing = t || null;
+    saleItem = t ? t.itemId || null : itemId || (B().items[0] || {}).id || null;
+    saleMethod = t ? t.method : B().lastMethod || 'Efectivo';
+    const it = bizItem(saleItem);
+    $('#sale-h').textContent = t ? 'Editar venta' : 'Nueva venta';
+    $('#sale-desc').value = t ? t.desc || '' : '';
+    $('#sale-qty').value = t ? t.qty : 1;
+    $('#sale-price').value = t ? t.price.toLocaleString('es-CL') : it && it.price ? it.price.toLocaleString('es-CL') : '';
+    $('#sale-date').value = t ? t.date : dayKey();
+    $('#sale-note').value = t ? t.note || '' : '';
+    $('#sale-del').classList.toggle('hidden', !t);
+    renderSaleSheet();
+    $('#sale-sheet').showModal();
+  }
+  $('#sale-items').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-i]'); if (!b) return;
+    saleItem = b.dataset.i || null;
+    const it = bizItem(saleItem);
+    if (it && it.price) $('#sale-price').value = it.price.toLocaleString('es-CL');
+    renderSaleSheet();
+  });
+  $('#sale-method').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { saleMethod = b.dataset.m; renderSaleSheet(); } });
+  moneyInput($('#sale-price')); moneyInput($('#sale-qty'));
+  $('#sale-price').addEventListener('input', renderSaleSheet); $('#sale-qty').addEventListener('input', renderSaleSheet);
+  $('#biz-add-sale').addEventListener('click', () => openSale());
+  $('#sale-form').addEventListener('submit', (e) => {
+    if (e.submitter && e.submitter.value !== 'save') return;
+    const price = pesos($('#sale-price').value), qty = Math.max(1, pesos($('#sale-qty').value) || 1);
+    if (!price) { e.preventDefault(); $('#sale-price').focus(); return; }
+    const it = bizItem(saleItem);
+    const desc = it ? it.name : $('#sale-desc').value.trim() || 'Venta';
+    const snap = snapshot();
+    const data = { type: 'venta', itemId: saleItem, desc, qty, price, amount: price * qty, method: saleMethod, date: $('#sale-date').value || dayKey(), note: $('#sale-note').value.trim() };
+    if (saleEditing) touch(Object.assign(saleEditing, data)); else state.bizTx.push({ id: uid(), created: Date.now(), u: Date.now(), ...data });
+    B().lastMethod = saleMethod;
+    save(); renderBiz(); renderHome(); renderList();
+    toast(saleEditing ? 'Venta actualizada' : `Venta de ${money(price * qty)} registrada`, snap);
+  });
+  $('#sale-del').addEventListener('click', () => deleteBizTx(saleEditing, '#sale-sheet'));
+  function deleteBizTx(t, sheet) {
+    if (!t) return;
+    const snap = snapshot();
+    state.bizTx = state.bizTx.filter((x) => x !== t); markDeleted(t.id);
+    if (t.type === 'retiro') { const p = state.tx.find((x) => x.bizRef === t.id); if (p) { state.tx = state.tx.filter((x) => x !== p); markDeleted(p.id); } }
+    save(); $(sheet).close(); renderAll(); toast('Borrado', snap);
+  }
+  // hoja de costo
+  let costEditing = null, costCat = null;
+  function renderCostCats() { $('#cost-cats').innerHTML = B().costCats.map((c) => `<button type="button" data-c="${esc(c)}" class="${c === costCat ? 'on' : ''}">${esc(c)}</button>`).join(''); }
+  function openCost(t) {
+    costEditing = t || null; costCat = t ? t.cat : B().costCats[0];
+    $('#cost-h').textContent = t ? 'Editar costo' : 'Nuevo costo';
+    $('#cost-amount').value = t ? t.amount.toLocaleString('es-CL') : '';
+    $('#cost-date').value = t ? t.date : dayKey();
+    $('#cost-note').value = t ? t.note || '' : '';
+    $('#cost-del').classList.toggle('hidden', !t);
+    renderCostCats();
+    $('#cost-sheet').showModal();
+    if (!t) setTimeout(() => $('#cost-amount').focus(), 60);
+  }
+  $('#cost-cats').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) { costCat = b.dataset.c; renderCostCats(); } });
+  moneyInput($('#cost-amount'));
+  $('#biz-add-cost').addEventListener('click', () => openCost());
+  $('#cost-form').addEventListener('submit', (e) => {
+    if (e.submitter && e.submitter.value !== 'save') return;
+    const amount = pesos($('#cost-amount').value);
+    if (!amount) { e.preventDefault(); $('#cost-amount').focus(); return; }
+    const snap = snapshot();
+    const data = { type: 'costo', amount, cat: costCat, date: $('#cost-date').value || dayKey(), note: $('#cost-note').value.trim() };
+    if (costEditing) touch(Object.assign(costEditing, data)); else state.bizTx.push({ id: uid(), created: Date.now(), u: Date.now(), ...data });
+    save(); renderBiz(); renderHome(); renderList();
+    toast(costEditing ? 'Costo actualizado' : `Costo de ${money(amount)} registrado`, snap);
+  });
+  $('#cost-del').addEventListener('click', () => deleteBizTx(costEditing, '#cost-sheet'));
+  // retiro: del negocio a lo personal
+  let wdEditing = null;
+  function openWithdraw(t) {
+    wdEditing = t || null;
+    $('#wd-amount').value = t ? t.amount.toLocaleString('es-CL') : '';
+    $('#wd-date').value = t ? t.date : dayKey();
+    $('#wd-info').textContent = `Disponible del negocio: ${money(bizBalance() + (t ? t.amount : 0))}`;
+    $('#wd-del').classList.toggle('hidden', !t);
+    $('#wd-sheet').showModal();
+    if (!t) setTimeout(() => $('#wd-amount').focus(), 60);
+  }
+  moneyInput($('#wd-amount'));
+  $('#biz-withdraw').addEventListener('click', () => openWithdraw());
+  $('#wd-form').addEventListener('submit', (e) => {
+    if (e.submitter && e.submitter.value !== 'save') return;
+    const amount = pesos($('#wd-amount').value);
+    if (!amount) { e.preventDefault(); $('#wd-amount').focus(); return; }
+    const snap = snapshot(), date = $('#wd-date').value || dayKey();
+    if (wdEditing) {
+      touch(Object.assign(wdEditing, { amount, date }));
+      const p = state.tx.find((x) => x.bizRef === wdEditing.id);
+      if (p) touch(Object.assign(p, { amount, date }));
+    } else {
+      const id = uid();
+      state.bizTx.push({ id, type: 'retiro', amount, date, created: Date.now(), u: Date.now() });
+      const p = addTx({ amount, type: 'ingreso', merchant: `Retiro de ${B().name}`, cat: 'inc', date }, 'negocio');
+      p.bizRef = id;
+    }
+    save(); renderAll();
+    toast(`Retiraste ${money(amount)}: ya está en tus ingresos`, snap);
+  });
+  $('#wd-del').addEventListener('click', () => deleteBizTx(wdEditing, '#wd-sheet'));
+  function openBizTx(id) {
+    const t = state.bizTx.find((x) => x.id === id); if (!t) return;
+    if (t.type === 'venta') openSale(t); else if (t.type === 'costo') openCost(t); else openWithdraw(t);
+  }
+  $('#fab').addEventListener('click', (e) => {
+    if (tab === 'biz' && B()) { e.stopImmediatePropagation(); openSale(); }
+    else if (tab === 'shared' && openGroupId) { e.stopImmediatePropagation(); openGroupExpense(openGroupId); }
+  }, true);
+
   // ---------- Tema ----------
   function applyTheme() {
     const t = S().theme;
@@ -645,10 +1603,12 @@
   // ---------- Bienvenida ----------
   function openOnboarding() {
     fillSelect($('#ob-payday'), dayOpts, S().payday);
+    $('#ob-name').value = S().name || '';
     moneyInput($('#ob-salary')); moneyInput($('#ob-limit'));
     $('#onboard').classList.remove('hidden');
   }
   $('#ob-go').addEventListener('click', () => {
+    S().name = $('#ob-name').value.trim();
     S().salary = pesos($('#ob-salary').value);
     S().payday = +$('#ob-payday').value;
     const lim = pesos($('#ob-limit').value);
@@ -663,18 +1623,39 @@
   function render() {
     if (tab === 'home') renderHome();
     else if (tab === 'list') renderList();
-    else if (tab === 'shared') renderShared();
+    else if (tab === 'shared') renderGroups();
+    else if (tab === 'biz') renderBiz();
     else renderSettings();
   }
-  function renderAll() { renderHome(); renderList(); renderShared(); renderSettings(); }
+  function renderAll() { renderHome(); renderList(); renderGroups(); renderBiz(); renderSettings(); }
 
   // Inicio
+  api = makeApi();
   applyTheme();
   ensureFixed();
   importFromURL();
   renderAll();
+  (async () => {
+    if (!api) { handleJoinParam(); return; }
+    try { user = await api.session(); } catch (e) { user = null; }
+    if (api.onAuth) api.onAuth(async (u, ev) => {
+      if (ev === 'PASSWORD_RECOVERY') {
+        const p = prompt('Escribe tu nueva contraseña (mínimo 6 caracteres)');
+        if (p) { try { await api.updatePassword(p); toast('Contraseña actualizada'); } catch (err) { toast(errText(err)); } }
+      }
+      if (ev === 'SIGNED_OUT' && user) { user = null; renderAll(); }
+    });
+    renderAll();
+    if (user) { await syncNow(); await refreshGroups(); }
+    handleJoinParam();
+  })();
+  setInterval(() => { if (user && !document.hidden && tab === 'shared') refreshGroups(); }, 30000);
   if (!S().onboarded) openOnboarding();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { ensureFixed(); render(); } });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    ensureFixed(); render();
+    if (user) { syncNow(); refreshGroups(); }
+  });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   // para pruebas

@@ -6,12 +6,24 @@ Parte de las apps de matinavea-lab, nombradas por tipos de porfiroclasto. El sí
 
 Paleta: Charcoal Blue #202833 y Pearl #EAE0C8, con modo oscuro y claro.
 
-App web instalable (PWA) para controlar gastos de forma simple. **Prototipo**: los datos se guardan solo en el teléfono.
+App web instalable (PWA) para controlar gastos de forma simple. Los datos se guardan en el teléfono y, con cuenta, también en la nube.
 
 - **Inicio**: disponible del mes según tu sueldo y día de pago, cuánto puedes gastar al día, límites diario/semanal/mensual, gasto por día y por categoría.
-- **Movimientos**: lista por día con buscador; editar o borrar con opción de deshacer.
-- **Pareja**: gastos en conjunto con porcentaje propio, quién pagó, saldo entre ambos y "marcar como saldado".
-- **Ajustes**: sueldo, día de pago, límites, avisos, categorías con color, gastos fijos que se registran solos cada mes, respaldo.
+- **Movimientos**: lista por día con buscador; editar o borrar con opción de deshacer. Incluye tu parte de los gastos de grupos.
+- **Compartidos**: grupos (pareja, casa/roomies, familia, viaje, amigos) sincronizados entre teléfonos. El creador nombra a los integrantes y comparte un link o código; quien se une elige su nombre de la lista. Delta calcula quién le debe a quién y propone cómo quedar a mano. Tu parte de cada gasto se suma a tus movimientos.
+- **Negocio**: asistente de inicio (nombre, rubro, productos o servicios con precio, costos habituales, meta mensual y si la plata va separada o junto a la tuya). Venta rápida con un toque, costos, ganancia del mes, ticket promedio, lo más vendido y retiros hacia tus finanzas personales.
+- **Cuenta**: correo y contraseña. Respaldo en la nube y sincronización entre teléfonos que une los datos sin perder movimientos.
+- **Ajustes**: sueldo, día de pago, límites, avisos, categorías con color, gastos fijos (también compartidos en un grupo), tema y respaldo en archivo.
+
+## Tus datos están a salvo en cada actualización
+
+- Los datos viven en el teléfono (`localStorage`, clave `delta-finance-v1`) y, si tienes cuenta, también en la nube.
+- Las actualizaciones solo agregan campos (`DATA_VERSION`); antes de migrar se guarda una copia del formato anterior y nada se reinicia.
+- Si un dato no se puede leer, se guarda aparte en vez de borrarse.
+
+## Servidor
+
+Supabase (Postgres con reglas de seguridad por fila). El esquema está en [`supabase/schema.sql`](supabase/schema.sql) y la conexión en `config.js`.
 
 ## Registro automático
 
@@ -22,4 +34,4 @@ App web instalable (PWA) para controlar gastos de forma simple. **Prototipo**: l
 
 ## Próximo
 
-Cuentas con sincronización (para registrar sin pegar y compartir con tu pareja en tiempo real) y reporte semanal por correo.
+Reporte semanal por correo y registro de gastos de Apple Pay directo a la cuenta, sin pegar.
