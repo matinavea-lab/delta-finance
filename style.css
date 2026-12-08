@@ -341,3 +341,17 @@ details.card[open] > summary::after { transform: rotate(90deg); }
 .an-sug input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--active); }
 .an-sug b { display: block; font-size: 15px; }
 .an-sug span { font-size: 13px; color: var(--muted); }
+
+/* ---------- v8: bienvenida con cuenta y división flexible ---------- */
+.seg-sm button { padding: 7px 8px; font-size: 14px; }
+.split-row { display: grid; grid-template-columns: 1fr 120px 54px; gap: 8px; align-items: center; padding: 5px 0; }
+.split-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.split-in { display: flex; align-items: center; background: var(--surface); border-radius: 12px; padding: 0 10px; }
+.shared-box .split-in { background: var(--surface); }
+#gx-splitbox .split-in { background: var(--surface-2); }
+.split-in input { border: 0; background: none; outline: none; width: 100%; padding: 9px 4px; text-align: right; font-variant-numeric: tabular-nums; min-width: 0; }
+.split-in i { font-style: normal; color: var(--muted); }
+.split-row small { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.split-foot { margin: 8px 2px 0; font-size: 13px; color: var(--muted); }
+.split-foot.ok { color: var(--ok); }
+.split-foot.bad { color: var(--warn); }

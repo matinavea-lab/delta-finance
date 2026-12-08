@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -212,7 +212,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <label class="field"><span>Compartir en un grupo</span><select id="tx-group"></select></label>
       <div class="shared-box hidden" id="tx-group-box">
         <div class="field"><span>Pagó</span><div class="chips" id="tx-gpaid"></div></div>
-        <div class="field"><span>Dividir entre <span class="muted" id="tx-gsplit-info"></span></span><div class="chips" id="tx-gsplit"></div></div>
+        <div class="field"><span>Cómo se divide</span><div id="tx-splitbox"></div></div>
       </div>
     </div>
     <div class="sheet-actions">
@@ -256,10 +256,19 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 </dialog>
 
 <div id="onboard" class="ob hidden">
-  <div class="ob-card">
+  <div class="ob-card hidden" id="ob-account">
     <img src="icons/icon-192.png" alt="">
     <h2>Bienvenido a Delta Finance</h2>
-    <p>Tus gastos, claros y sin esfuerzo. Unos datos para partir; puedes cambiarlos después.</p>
+    <p>Tus gastos, claros y sin esfuerzo. Con una cuenta tus datos quedan respaldados y cifrados, los usas en cualquier teléfono y puedes compartir gastos con otras personas.</p>
+    <button class="btn primary wide" id="ob-signup">Crear cuenta</button>
+    <button class="btn wide" id="ob-login" style="margin-top:8px">Ya tengo cuenta</button>
+    <button class="link" id="ob-skip" style="display:block;margin:18px auto 0">Continuar sin cuenta</button>
+    <p class="small muted" style="text-align:center;margin-top:8px">Sin cuenta, tus datos quedan solo en este teléfono. Puedes crearla después en Ajustes.</p>
+  </div>
+  <div class="ob-card" id="ob-setup">
+    <img src="icons/icon-192.png" alt="">
+    <h2 id="ob-setup-h">Tus datos para partir</h2>
+    <p>Puedes cambiarlos cuando quieras en Ajustes.</p>
     <label class="field"><span>Tu nombre</span><input id="ob-name" autocomplete="given-name" placeholder="Así te verán en los grupos"></label>
     <label class="field"><span>Sueldo mensual (opcional)</span><input id="ob-salary" inputmode="numeric" placeholder="$0"></label>
     <label class="field"><span>Día de pago</span><select id="ob-payday"></select></label>
@@ -355,8 +364,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
     <div class="amount-in"><span>$</span><input id="gx-amount" inputmode="numeric" placeholder="0" autocomplete="off"></div>
     <label class="field" id="gx-desc-wrap"><span>Descripción</span><input id="gx-desc" autocomplete="off" placeholder="Ej. Supermercado, cabaña, bencina"></label>
     <div class="field"><span id="gx-paid-lbl">Pagó</span><div class="chips" id="gx-paid"></div></div>
-    <div class="field"><span id="gx-split-lbl">Dividir entre</span><div class="chips" id="gx-split"></div></div>
-    <p class="small muted" id="gx-split-info" style="margin:0 4px"></p>
+    <div class="field" id="gx-to-wrap"><span>A quién le pagó</span><div class="chips" id="gx-split"></div></div>
+    <div class="field" id="gx-splitbox-wrap"><span>Cómo se divide</span><div id="gx-splitbox"></div></div>
     <div class="field" id="gx-cat-wrap"><span>Categoría (para tus movimientos)</span><div class="chips" id="gx-cats"></div></div>
     <label class="field"><span>Fecha</span><input type="date" id="gx-date"></label>
     <p class="small" id="gx-msg" style="margin:6px 4px;color:var(--danger)"></p>
@@ -467,8 +476,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
 <div id="toast" class="toast" role="status"><span id="toast-msg"></span><button id="toast-undo" class="hidden">Deshacer</button></div>
 
-<script src="config.js?v=7"></script>
-<script src="vendor/supabase.js?v=7" defer></script>
-<script src="app.js?v=7" defer></script>
+<script src="config.js?v=8"></script>
+<script src="vendor/supabase.js?v=8" defer></script>
+<script src="app.js?v=8" defer></script>
 </body>
 </html>

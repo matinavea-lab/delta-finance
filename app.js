@@ -483,7 +483,7 @@
   });
   moneyInput($('#tx-amount'));
   // compartir un gasto nuevo en un grupo
-  let txGPaid = null, txGSplit = [];
+  let txGPaid = null;
   function renderTxGroup() {
     const usable = state.groups.filter((g) => g.me);
     const show = !editing && txType === 'gasto' && usable.length > 0;
@@ -492,22 +492,13 @@
     $('#tx-group-box').classList.toggle('hidden', !g);
     if (!g) return;
     if (!g.members.some((m) => m.id === txGPaid)) txGPaid = g.me;
-    txGSplit = txGSplit.filter((id) => g.members.some((m) => m.id === id));
-    if (!txGSplit.length) txGSplit = g.members.map((m) => m.id);
+    if (txSplit.st.g !== g) txSplit.reset(g, null);
     $('#tx-gpaid').innerHTML = g.members.map((m) => `<button type="button" data-m="${m.id}" class="${m.id === txGPaid ? 'on' : ''}">${esc(memberLabel(g, m))}</button>`).join('');
-    $('#tx-gsplit').innerHTML = g.members.map((m) => `<button type="button" data-m="${m.id}" class="${txGSplit.includes(m.id) ? 'on' : ''}">${esc(memberLabel(g, m))}</button>`).join('');
-    const amt = pesos($('#tx-amount').value);
-    $('#tx-gsplit-info').textContent = amt && txGSplit.length ? `· ${money(amt / txGSplit.length)} c/u` : '';
+    txSplit.render(pesos($('#tx-amount').value));
   }
-  $('#tx-group').addEventListener('change', () => { txGPaid = null; txGSplit = []; renderTxGroup(); });
+  $('#tx-group').addEventListener('change', () => { txGPaid = null; txSplit.st.g = null; renderTxGroup(); });
   $('#tx-gpaid').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { txGPaid = b.dataset.m; renderTxGroup(); } });
-  $('#tx-gsplit').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-m]'); if (!b) return;
-    const id = b.dataset.m;
-    txGSplit = txGSplit.includes(id) ? (txGSplit.length > 1 ? txGSplit.filter((x) => x !== id) : txGSplit) : txGSplit.concat(id);
-    renderTxGroup();
-  });
-  $('#tx-amount').addEventListener('input', () => { if (!$('#tx-group-box').classList.contains('hidden')) renderTxGroup(); });
+  $('#tx-amount').addEventListener('input', () => { if (!$('#tx-group-box').classList.contains('hidden')) txSplit.render(pesos($('#tx-amount').value)); });
 
   function openTx(t) {
     editing = t || null;
@@ -520,7 +511,7 @@
     $('#tx-note').value = t ? t.note : '';
     $('#tx-date').value = t ? t.date : dayKey();
     fillSelect($('#tx-group'), [['', 'No, es solo mío']].concat(state.groups.filter((g) => g.me).map((g) => [g.id, esc(g.name)])), '');
-    txGPaid = null; txGSplit = [];
+    txGPaid = null; txSplit.st.g = null;
     renderTxGroup();
     $('#tx-del').classList.toggle('hidden', !t);
     if (!txCat && txType === 'gasto') { txCat = guessCat(''); guessedCat = txCat; }
@@ -543,8 +534,10 @@
     const gid = !editing && txType === 'gasto' ? $('#tx-group').value : '';
     if (gid) {
       const g = state.groups.find((x) => x.id === gid);
+      const sp = txSplit.compute(amount);
+      if (sp.msg) { e.preventDefault(); toast(sp.msg); return; }
       save();
-      addGroupExpense(g, { description: data.merchant || catOf(data.cat).name, amount, paid_by: txGPaid || g.me, split: evenSplit(amount, txGSplit), cat: data.cat, date: data.date })
+      addGroupExpense(g, { description: data.merchant || catOf(data.cat).name, amount, paid_by: txGPaid || g.me, split: sp.split, cat: data.cat, date: data.date })
         .then(() => toast(`Gasto agregado a ${g.name}`)).catch((err) => toast(err.message));
       return;
     }
@@ -1198,6 +1191,97 @@
     openJoin(codeFrom(code));
   }
 
+  // ---------- División de un gasto: partes iguales, porcentaje o montos ----------
+  function SplitEditor(box) {
+    const st = { g: null, mode: 'igual', sel: [], pct: {}, amt: {}, total: 0 };
+    const ids = () => st.g.members.map((m) => m.id);
+    function reset(g, existing) {
+      st.g = g; st.pct = {}; st.amt = {};
+      const ex = existing && Object.keys(existing).length ? existing : null;
+      if (ex) {
+        const vals = Object.values(ex).map(Number);
+        st.sel = Object.keys(ex);
+        if (Math.max(...vals) - Math.min(...vals) <= 1) st.mode = 'igual';
+        else { st.mode = 'monto'; Object.entries(ex).forEach(([k, v]) => { st.amt[k] = Number(v); }); }
+      } else { st.mode = 'igual'; st.sel = ids(); }
+    }
+    function seed(mode) {
+      const sel = st.sel.length ? st.sel : ids();
+      if (mode === 'pct' && !Object.keys(st.pct).length) {
+        const base = Math.floor(100 / sel.length); let rem = 100 - base * sel.length;
+        sel.forEach((id) => { st.pct[id] = base + (rem-- > 0 ? 1 : 0); });
+      }
+      if (mode === 'monto' && !Object.values(st.amt).some(Boolean) && st.total) Object.assign(st.amt, evenSplit(st.total, sel));
+    }
+    function foot() {
+      const f = box.querySelector('.split-foot'); if (!f) return;
+      if (st.mode === 'pct') {
+        const sum = Object.values(st.pct).reduce((a, v) => a + (+v || 0), 0);
+        const d = Math.round((100 - sum) * 100) / 100;
+        f.className = `split-foot ${d === 0 ? 'ok' : 'bad'}`;
+        f.textContent = d === 0 ? 'Suma 100 % ✓' : d > 0 ? `Faltan ${d} %` : `Sobran ${-d} %`;
+        $$('.split-row', box).forEach((r) => { const p = +st.pct[r.dataset.m] || 0; r.querySelector('small').textContent = st.total && p ? money(st.total * p / 100) : ''; });
+      } else if (st.mode === 'monto') {
+        const sum = Object.values(st.amt).reduce((a, v) => a + (+v || 0), 0), d = st.total - sum;
+        f.className = `split-foot ${d === 0 && st.total ? 'ok' : 'bad'}`;
+        f.textContent = !st.total ? 'Escribe primero el monto total' : d === 0 ? `Suma ${money(st.total)} ✓` : d > 0 ? `Faltan ${money(d)} por asignar` : `Te pasaste por ${money(-d)}`;
+        $$('.split-row', box).forEach((r) => { const v = +st.amt[r.dataset.m] || 0; r.querySelector('small').textContent = st.total && v ? `${Math.round(v / st.total * 100)} %` : ''; });
+      } else {
+        f.className = 'split-foot';
+        f.textContent = st.total && st.sel.length ? `${money(st.total / st.sel.length)} por persona` : '';
+      }
+    }
+    function render(total) {
+      st.total = total || 0;
+      const g = st.g; if (!g) return;
+      seed(st.mode);
+      let h = `<div class="seg seg-sm">${[['igual', 'Iguales'], ['pct', 'Porcentaje'], ['monto', 'Montos']].map(([k, l]) => `<button type="button" data-mode="${k}" class="${st.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+      if (st.mode === 'igual') h += `<div class="chips" style="margin-top:10px">${g.members.map((m) => `<button type="button" data-sel="${m.id}" class="${st.sel.includes(m.id) ? 'on' : ''}">${esc(memberLabel(g, m))}</button>`).join('')}</div>`;
+      else h += g.members.map((m) => {
+        const v = st.mode === 'pct' ? (st.pct[m.id] ?? '') : (st.amt[m.id] ? Number(st.amt[m.id]).toLocaleString('es-CL') : '');
+        return `<div class="split-row" data-m="${m.id}"><span>${esc(memberLabel(g, m))}</span><div class="split-in">${st.mode === 'monto' ? '<i>$</i>' : ''}<input inputmode="${st.mode === 'pct' ? 'decimal' : 'numeric'}" value="${v}" placeholder="0">${st.mode === 'pct' ? '<i>%</i>' : ''}</div><small></small></div>`;
+      }).join('');
+      h += '<p class="split-foot"></p>';
+      box.innerHTML = h;
+      foot();
+    }
+    box.addEventListener('click', (e) => {
+      const m = e.target.closest('[data-mode]');
+      if (m) { st.mode = m.dataset.mode; render(st.total); return; }
+      const b = e.target.closest('[data-sel]'); if (!b) return;
+      const id = b.dataset.sel;
+      st.sel = st.sel.includes(id) ? (st.sel.length > 1 ? st.sel.filter((x) => x !== id) : st.sel) : st.sel.concat(id);
+      render(st.total);
+    });
+    box.addEventListener('input', (e) => {
+      const r = e.target.closest('.split-row'); if (!r) return;
+      if (st.mode === 'pct') { const v = parseFloat(String(e.target.value).replace(',', '.')); st.pct[r.dataset.m] = isFinite(v) ? Math.max(0, Math.min(100, v)) : 0; }
+      else { const n = pesos(e.target.value); e.target.value = n ? n.toLocaleString('es-CL') : ''; st.amt[r.dataset.m] = n; }
+      foot();
+    });
+    function compute(total) {
+      if (st.mode === 'igual') return st.sel.length ? { split: evenSplit(total, st.sel) } : { msg: 'Elige entre quiénes se divide' };
+      if (st.mode === 'pct') {
+        const ent = Object.entries(st.pct).filter(([, p]) => +p > 0);
+        const sum = ent.reduce((a, [, p]) => a + +p, 0);
+        if (Math.abs(sum - 100) > 0.01) return { msg: `Los porcentajes deben sumar 100 % (ahora ${Math.round(sum * 100) / 100} %)` };
+        const out = {}; let used = 0;
+        ent.forEach(([id, p]) => { out[id] = Math.floor(total * p / 100); used += out[id]; });
+        let rem = total - used;
+        ent.sort((a, z) => z[1] - a[1]).forEach(([id]) => { if (rem > 0) { out[id]++; rem--; } });
+        return { split: out };
+      }
+      const ent = Object.entries(st.amt).filter(([, v]) => +v > 0);
+      const sum = ent.reduce((a, [, v]) => a + +v, 0);
+      if (sum !== total) return { msg: sum < total ? `Faltan ${money(total - sum)} por asignar` : `Los montos suman ${money(sum - total)} más que el total` };
+      return { split: Object.fromEntries(ent.map(([id, v]) => [id, +v])) };
+    }
+    return { st, reset, render, compute };
+  }
+  const gxSplit = SplitEditor($('#gx-splitbox'));
+  $('#gx-form').addEventListener('input', () => { $('#gx-msg').textContent = ''; });
+  const txSplit = SplitEditor($('#tx-splitbox'));
+
   // gasto del grupo o pago entre integrantes
   let gx = null; // { g, e, kind, paid, split[], cat }
   function renderGx() {
@@ -1205,13 +1289,13 @@
     const pago = kind === 'pago';
     $('#gx-h').textContent = pago ? 'Registrar pago' : (gx.e ? 'Editar gasto' : 'Gasto del grupo');
     $('#gx-desc-wrap').classList.toggle('hidden', pago);
-    $('#gx-cat-wrap').classList.toggle('hidden', pago || !(gx.split.includes(g.me)));
+    $('#gx-cat-wrap').classList.toggle('hidden', pago);
     $('#gx-paid-lbl').textContent = pago ? 'Quién pagó' : 'Pagó';
-    $('#gx-split-lbl').textContent = pago ? 'A quién le pagó' : 'Dividir entre';
+    $('#gx-to-wrap').classList.toggle('hidden', !pago);
+    $('#gx-splitbox-wrap').classList.toggle('hidden', pago);
     $('#gx-paid').innerHTML = g.members.map((m) => `<button type="button" data-m="${m.id}" class="${m.id === gx.paid ? 'on' : ''}">${esc(memberLabel(g, m))}</button>`).join('');
     $('#gx-split').innerHTML = g.members.map((m) => `<button type="button" data-m="${m.id}" class="${gx.split.includes(m.id) ? 'on' : ''}" ${pago && m.id === gx.paid ? 'disabled' : ''}>${esc(memberLabel(g, m))}</button>`).join('');
-    const amt = pesos($('#gx-amount').value);
-    $('#gx-split-info').textContent = !pago && amt && gx.split.length ? `${money(amt / gx.split.length)} por persona${gx.split.includes(g.me) ? '; tu parte se suma a tus movimientos' : ''}` : '';
+    if (!pago && !gx.splitRendered) { gxSplit.render(pesos($('#gx-amount').value)); gx.splitRendered = true; }
     $('#gx-cats').innerHTML = state.cats.map((c) => `<button type="button" data-c="${c.id}" class="${c.id === gx.cat ? 'on' : ''}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('');
   }
   function openGroupExpense(gid, eid, preset = {}) {
@@ -1229,12 +1313,13 @@
     $('#gx-date').value = e ? e.date : dayKey();
     $('#gx-msg').textContent = '';
     $('#gx-del').classList.toggle('hidden', !e);
+    if (kind === 'gasto') gxSplit.reset(g, e ? e.split : null);
     renderGx();
     $('#gx-sheet').showModal();
     if (!e && !preset.amount) setTimeout(() => $('#gx-amount').focus(), 60);
   }
   moneyInput($('#gx-amount'));
-  $('#gx-amount').addEventListener('input', () => gx && renderGx());
+  $('#gx-amount').addEventListener('input', () => { if (gx && gx.kind === 'gasto') gxSplit.render(pesos($('#gx-amount').value)); });
   $('#gx-desc').addEventListener('input', () => { if (gx && !gx.e) { gx.cat = guessCat($('#gx-desc').value); renderGx(); } });
   $('#gx-paid').addEventListener('click', (e) => {
     const b = e.target.closest('[data-m]'); if (!b) return;
@@ -1255,13 +1340,21 @@
     e.preventDefault();
     const amount = pesos($('#gx-amount').value);
     if (!amount) { $('#gx-amount').focus(); return; }
-    if (!gx.split.length) { $('#gx-msg').textContent = gx.kind === 'pago' ? 'Elige a quién le pagó' : 'Elige entre quiénes se divide'; return; }
+    let split;
+    if (gx.kind === 'pago') {
+      if (!gx.split.length) { $('#gx-msg').textContent = 'Elige a quién le pagó'; return; }
+      split = { [gx.split[0]]: amount };
+    } else {
+      const r = gxSplit.compute(amount);
+      if (r.msg) { $('#gx-msg').textContent = r.msg; return; }
+      split = r.split;
+    }
     const desc = $('#gx-desc').value.trim();
     const row = {
       id: gx.e ? gx.e.id : uuid(), group_id: gx.g.id, kind: gx.kind,
       description: gx.kind === 'pago' ? 'Pago' : (desc || catOf(gx.cat).name),
       amount, paid_by: gx.paid,
-      split: gx.kind === 'pago' ? { [gx.split[0]]: amount } : evenSplit(amount, gx.split),
+      split,
       cat: gx.kind === 'pago' ? null : gx.cat, date: $('#gx-date').value || dayKey(), deleted: false,
     };
     if (gx.kind === 'gasto' && desc) { const k = ruleKey(desc); if (k) { state.rules[k] = gx.cat; save(); } }
@@ -1326,6 +1419,7 @@
     renderAll();
     await syncNow({ loud: true });
     await refreshGroups();
+    obAfterAuth();
     if (pendingJoin !== null) { const c = pendingJoin; pendingJoin = null; openJoin(c); }
   }
   $('#auth-form').addEventListener('submit', async (e) => {
@@ -1937,12 +2031,32 @@
   }
 
   // ---------- Bienvenida ----------
+  // Bienvenida: primero la cuenta (o seguir sin cuenta), después sueldo y límites
+  let obInited = false;
   function openOnboarding() {
-    fillSelect($('#ob-payday'), dayOpts, S().payday);
-    $('#ob-name').value = S().name || '';
-    moneyInput($('#ob-salary')); moneyInput($('#ob-limit'));
+    if (!obInited) { moneyInput($('#ob-salary')); moneyInput($('#ob-limit')); obInited = true; }
     $('#onboard').classList.remove('hidden');
+    obStep(api && !user ? 'account' : 'setup');
   }
+  function obStep(step) {
+    $('#ob-account').classList.toggle('hidden', step !== 'account');
+    $('#ob-setup').classList.toggle('hidden', step !== 'setup');
+    if (step === 'setup') {
+      fillSelect($('#ob-payday'), dayOpts, S().payday);
+      $('#ob-name').value = S().name || (user && user.name) || '';
+      $('#ob-setup-h').textContent = user ? `¡Listo${S().name ? ', ' + S().name : ''}! Ahora tus datos` : 'Tus datos para partir';
+    }
+    window.scrollTo(0, 0);
+  }
+  // después de entrar: si la cuenta ya tenía datos, no se repite la bienvenida
+  function obAfterAuth() {
+    if ($('#onboard').classList.contains('hidden')) return;
+    if (S().onboarded) { $('#onboard').classList.add('hidden'); renderAll(); toast(`Hola de nuevo${S().name ? ', ' + S().name : ''}: tus datos están aquí`); }
+    else obStep('setup');
+  }
+  $('#ob-signup').addEventListener('click', () => openAuth('signup'));
+  $('#ob-login').addEventListener('click', () => openAuth('login'));
+  $('#ob-skip').addEventListener('click', () => obStep('setup'));
   $('#ob-go').addEventListener('click', () => {
     S().name = $('#ob-name').value.trim();
     S().salary = pesos($('#ob-salary').value);
@@ -1975,6 +2089,7 @@
   (async () => {
     if (!api) { handleJoinParam(); return; }
     try { user = await api.session(); } catch (e) { user = null; }
+    if (!S().onboarded) openOnboarding();
     if (api.onAuth) api.onAuth(async (u, ev) => {
       if (ev === 'PASSWORD_RECOVERY') {
         const p = prompt('Escribe tu nueva contraseña (mínimo 6 caracteres)');
@@ -2001,7 +2116,7 @@
     handleJoinParam();
   })();
   setInterval(() => { if (user && !document.hidden && tab === 'shared') refreshGroups(); }, 30000);
-  if (!S().onboarded) openOnboarding();
+  if (!S().onboarded && !api) openOnboarding();
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
     ensureFixed(); render();
