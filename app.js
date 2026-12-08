@@ -783,6 +783,7 @@
       async getInvite(code) { return chk(await c.rpc('get_invite', { code })); },
       async joinGroup(code, member, newName) { return chk(await c.rpc('join_group', { code, member: member || null, new_name: newName || null })); },
       async leaveGroup(gid) { chk(await c.rpc('leave_group', { gid })); },
+      async deleteAccount() { chk(await c.rpc('delete_account')); await c.auth.signOut(); },
       async saveExpense(e) { chk(await c.from('group_expenses').upsert({ ...e, updated_at: new Date().toISOString() })); },
       onAuth(cb) { c.auth.onAuthStateChange((ev, s) => cb(toUser(s && s.user), ev)); },
     };
@@ -803,7 +804,8 @@
   }
   // Une lo del teléfono con lo de la nube sin perder movimientos de ninguno de los dos lados
   function mergeState(local, remote) {
-    const newer = (remote.meta.updatedAt || 0) > (local.meta.updatedAt || 0) ? remote : local;
+    // un teléfono que nunca se ha sincronizado no debe pisar los ajustes guardados en la nube
+    const newer = !local.meta.lastSync || (remote.meta.updatedAt || 0) > (local.meta.updatedAt || 0) ? remote : local;
     const older = newer === local ? remote : local;
     const del = { ...remote.deleted, ...local.deleted };
     const out = migrate({ ...older, ...newer });
@@ -818,6 +820,55 @@
   const busyUI = () => !!document.querySelector('dialog[open]') || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
   function softRender() { if (busyUI()) pendingRender = true; else { pendingRender = false; renderAll(); } }
   document.addEventListener('close', () => { if (pendingRender) setTimeout(softRender, 50); }, true);
+  // ---------- Cifrado del respaldo (en el teléfono, antes de subirlo) ----------
+  // Una llave aleatoria cifra el respaldo; esa llave viaja envuelta con otra derivada de tu contraseña.
+  // En el servidor solo queda texto ilegible: nadie, ni el administrador, puede leer tus datos personales.
+  const b64 = (buf) => { const a = new Uint8Array(buf); let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const vaultKey = () => `${KEY}-llave-${user.id}`;
+  let vault = null, needsUnlock = false;
+  async function kekFrom(password, salt) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function loadVault() {
+    let raw = null; try { raw = localStorage.getItem(vaultKey()); } catch (e) {}
+    if (!raw) return null;
+    const v = JSON.parse(raw);
+    v.dek = await crypto.subtle.importKey('raw', unb64(v.dekRaw), 'AES-GCM', false, ['encrypt', 'decrypt']);
+    return v;
+  }
+  async function storeVault(v) {
+    localStorage.setItem(vaultKey(), JSON.stringify({ dekRaw: v.dekRaw, wrapped: v.wrapped, wiv: v.wiv, salt: v.salt }));
+    vault = await loadVault(); needsUnlock = false;
+  }
+  async function wrapDek(password, dekRaw) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), wiv = crypto.getRandomValues(new Uint8Array(12));
+    const wrapped = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: wiv }, await kekFrom(password, salt), dekRaw);
+    await storeVault({ dekRaw: b64(dekRaw), wrapped: b64(wrapped), wiv: b64(wiv), salt: b64(salt) });
+  }
+  async function unlockVault(password, remoteData) {
+    if (remoteData && remoteData.enc) {
+      let dekRaw;
+      try { dekRaw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(remoteData.wiv) }, await kekFrom(password, unb64(remoteData.salt)), unb64(remoteData.wrapped)); }
+      catch (e) { throw new Error('Esa contraseña no abre tu respaldo. ¿La cambiaste hace poco?'); }
+      await storeVault({ dekRaw: b64(dekRaw), wrapped: remoteData.wrapped, wiv: remoteData.wiv, salt: remoteData.salt });
+    } else {
+      await wrapDek(password, crypto.getRandomValues(new Uint8Array(32)));
+    }
+  }
+  async function sealBackup(obj) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, vault.dek, new TextEncoder().encode(JSON.stringify(obj)));
+    return { enc: 1, v: 1, salt: vault.salt, wiv: vault.wiv, wrapped: vault.wrapped, iv: b64(iv), ct: b64(ct) };
+  }
+  async function openBackup(data) {
+    if (!data || !data.enc) return data;
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(data.iv) }, vault.dek, unb64(data.ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+  function forgetVault() { try { if (user) localStorage.removeItem(vaultKey()); } catch (e) {} vault = null; }
+
   async function syncNow(opts = {}) {
     if (!api || !user) return;
     if (syncing) { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(), 1500); return; }
@@ -831,11 +882,20 @@
         state = defaults(); S().theme = keepTheme; S().onboarded = true;
       }
       state.meta.owner = user.id;
+      if (!vault) vault = await loadVault();
+      if (!vault) { needsUnlock = true; renderAccount(); return; }
       const remote = await api.getBackup();
-      if (remote && remote.data) state = mergeState(state, migrate(remote.data));
+      if (remote && remote.data) {
+        let data;
+        try { data = await openBackup(remote.data); }
+        catch (e) { forgetVault(); needsUnlock = true; renderAccount(); return; }
+        // si cambiaste la contraseña en otro teléfono, se adopta la llave envuelta más nueva
+        if (remote.data.enc && remote.data.wrapped !== vault.wrapped) await storeVault({ dekRaw: JSON.parse(localStorage.getItem(vaultKey())).dekRaw, wrapped: remote.data.wrapped, wiv: remote.data.wiv, salt: remote.data.salt });
+        state = mergeState(state, migrate(data));
+      }
       state.meta.lastSync = Date.now();
       save({ silent: true });
-      await api.putBackup(personalData());
+      await api.putBackup(await sealBackup(personalData()));
       if (JSON.stringify(personalData()) !== before) softRender(); else renderAccount();
     } catch (e) {
       if (opts.loud) toast(errText(e));
@@ -1240,8 +1300,12 @@
     $('#auth-forgot').classList.toggle('hidden', authMode !== 'login');
   }
   $('#auth-mode').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { authMode = b.dataset.m; $('#auth-msg').textContent = ''; renderAuthMode(); } });
-  async function afterLogin(u) {
+  async function afterLogin(u, password) {
     user = u;
+    try {
+      const remote = await api.getBackup();
+      await unlockVault(password, remote && remote.data);
+    } catch (err) { toast(errText(err)); needsUnlock = true; }
     if (!S().name && u.name) S().name = u.name;
     save({ silent: true });
     renderAll();
@@ -1264,12 +1328,12 @@
         if (r.needsConfirm) { msg.style.color = 'var(--muted)'; msg.textContent = 'Te enviamos un correo para confirmar tu cuenta. Confírmalo y vuelve aquí para entrar.'; authMode = 'login'; renderAuthMode(); return; }
         $('#auth-sheet').close(); $('#auth-pass').value = '';
         toast(`¡Listo, ${name}! Tu cuenta quedó creada`);
-        await afterLogin(r.user);
+        await afterLogin(r.user, pass);
       } else {
         const u = await api.signIn(email, pass);
         $('#auth-sheet').close(); $('#auth-pass').value = '';
         toast('Sesión iniciada');
-        await afterLogin(u);
+        await afterLogin(u, pass);
       }
     } catch (err) { msg.textContent = errText(err); }
     finally { $('#auth-go').disabled = false; }
@@ -1294,12 +1358,24 @@
     else {
       box.innerHTML = `<div class="set-row"><label for="acc-name">Tu nombre</label><input id="acc-name" value="${esc(S().name)}" style="text-align:right"></div>
         <div class="set-row"><label>Correo</label><span class="muted small">${esc(user.email)}</span></div>
-        <div class="set-row"><label>Respaldo en la nube</label><span class="muted small">${syncing ? 'sincronizando…' : ago(state.meta.lastSync)}</span></div>
+        ${needsUnlock ? `<div class="unlock"><p class="small">Confirma tu contraseña para proteger y seguir respaldando tus datos.</p><div class="add-inline" style="margin-top:6px"><input id="acc-pass" type="password" autocomplete="current-password" placeholder="Tu contraseña"><button class="btn primary" id="acc-unlock">Confirmar</button></div></div>` : `<div class="set-row"><label>Respaldo en la nube <span class="lock">cifrado</span></label><span class="muted small">${syncing ? 'sincronizando…' : ago(state.meta.lastSync)}</span></div>`}
         <div class="row-btns"><button class="btn" id="acc-sync">Sincronizar ahora</button><button class="btn danger" id="acc-out">Cerrar sesión</button></div>`;
+      const ub = $('#acc-unlock');
+      if (ub) ub.addEventListener('click', async () => {
+        const pw = $('#acc-pass').value; if (!pw) { $('#acc-pass').focus(); return; }
+        ub.disabled = true;
+        try {
+          await api.signIn(user.email, pw);
+          const remote = await api.getBackup();
+          await unlockVault(pw, remote && remote.data);
+          await syncNow({ loud: true }); toast('Respaldo protegido');
+        } catch (err) { toast(errText(err)); ub.disabled = false; }
+      });
       $('#acc-sync').addEventListener('click', async () => { await syncNow({ loud: true }); await refreshGroups(); toast('Todo al día'); });
       $('#acc-out').addEventListener('click', async () => {
         if (!confirm('¿Cerrar sesión? Tus datos se quedan en este teléfono y en tu cuenta.')) return;
         await syncNow();
+        forgetVault();
         try { await api.signOut(); } catch (e) {}
         user = null; state.groups = []; openGroupId = null; groupsLoaded = false; save({ silent: true });
         renderAll(); toast('Sesión cerrada');
@@ -1307,6 +1383,7 @@
     }
     const nm = $('#acc-name');
     if (nm) nm.addEventListener('change', () => { S().name = nm.value.trim(); save(); });
+    $('#del-account-row').classList.toggle('hidden', !(api && user));
   }
 
   // =====================================================================
@@ -1591,6 +1668,23 @@
     else if (tab === 'shared' && openGroupId) { e.stopImmediatePropagation(); openGroupExpense(openGroupId); }
   }, true);
 
+  // ---------- Privacidad: borrar cuenta o datos ----------
+  $('#del-account').addEventListener('click', async () => {
+    if (!confirm('¿Borrar tu cuenta? Se borran tu cuenta y tu respaldo en la nube. Tus gastos en grupos quedan para que las cuentas de los demás cuadren. Los datos de este teléfono se mantienen.')) return;
+    if (!confirm('Esto no se puede deshacer. ¿Borrar la cuenta definitivamente?')) return;
+    try {
+      await api.deleteAccount();
+      forgetVault(); user = null; state.groups = []; openGroupId = null; state.meta.owner = null; save({ silent: true });
+      renderAll(); toast('Tu cuenta fue borrada');
+    } catch (err) { toast(errText(err)); }
+  });
+  $('#del-local').addEventListener('click', () => {
+    if (!confirm('¿Borrar todos los datos de Delta Finance en este teléfono? Si tienes cuenta, tu respaldo en la nube se mantiene.')) return;
+    if (!confirm('¿Seguro? Sin cuenta ni respaldo exportado, no se pueden recuperar.')) return;
+    try { Object.keys(localStorage).filter((k) => k.startsWith(KEY) || k === 'delta-finance-auth').forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+    location.reload();
+  });
+
   // ---------- Tema ----------
   function applyTheme() {
     const t = S().theme;
@@ -1641,7 +1735,21 @@
     if (api.onAuth) api.onAuth(async (u, ev) => {
       if (ev === 'PASSWORD_RECOVERY') {
         const p = prompt('Escribe tu nueva contraseña (mínimo 6 caracteres)');
-        if (p) { try { await api.updatePassword(p); toast('Contraseña actualizada'); } catch (err) { toast(errText(err)); } }
+        if (p) {
+          try {
+            await api.updatePassword(p);
+            user = u;
+            const v = await loadVault();
+            if (v) await wrapDek(p, unb64(v.dekRaw));
+            else {
+              if (!confirm('Tu respaldo en la nube estaba protegido con la contraseña anterior y no se puede abrir. Se reemplazará por los datos de este teléfono. ¿Continuar?')) return;
+              await wrapDek(p, crypto.getRandomValues(new Uint8Array(32)));
+              await api.putBackup(await sealBackup(personalData()));
+            }
+            toast('Contraseña actualizada');
+            await syncNow(); await refreshGroups();
+          } catch (err) { toast(errText(err)); }
+        }
       }
       if (ev === 'SIGNED_OUT' && user) { user = null; renderAll(); }
     });

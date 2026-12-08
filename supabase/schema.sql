@@ -145,3 +145,24 @@ grant execute on function public.is_member(uuid) to authenticated;
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.backups, public.groups, public.group_members, public.group_expenses to authenticated;
 revoke all on public.backups, public.groups, public.group_members, public.group_expenses from anon;
+
+-- ---------- Borrar mi cuenta ----------
+-- Borra el respaldo y la cuenta. Los grupos que creó pasan a otro integrante con cuenta (o se borran si no queda nadie);
+-- sus gastos en grupos quedan, para que las cuentas de los demás sigan cuadrando.
+create or replace function public.delete_account()
+returns void language plpgsql security definer set search_path = public, auth as $$
+declare uid uuid := auth.uid(); r record; heir uuid;
+begin
+  if uid is null then raise exception 'Necesitas iniciar sesión'; end if;
+  for r in select id from public.groups where created_by = uid loop
+    select user_id into heir from public.group_members
+      where group_id = r.id and user_id is not null and user_id <> uid order by created_at limit 1;
+    if heir is null then delete from public.groups where id = r.id;
+    else update public.groups set created_by = heir where id = r.id; end if;
+  end loop;
+  update public.group_members set user_id = null where user_id = uid;
+  delete from public.backups where user_id = uid;
+  delete from auth.users where id = uid;
+end $$;
+revoke all on function public.delete_account() from public, anon;
+grant execute on function public.delete_account() to authenticated;

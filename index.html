@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -159,6 +159,22 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       </ol>
       <p>El registro 100 % automático (sin pegar) llegará con las cuentas: el atajo enviará el gasto directo a tu cuenta.</p>
     </details>
+    <div class="sec"><h3>Privacidad</h3></div>
+    <details class="card howto">
+      <summary>Quién puede ver tus datos</summary>
+      <ul>
+        <li><b>Tu contraseña</b> nunca se guarda en texto: nadie puede verla, tampoco el administrador.</li>
+        <li><b>Tus datos personales</b> (gastos, sueldo, límites, negocio) se guardan en tu teléfono y, si tienes cuenta, en la nube <b>cifrados con tu contraseña</b>. Nadie más puede leerlos, ni el administrador del servidor.</li>
+        <li><b>Los grupos compartidos</b> los ven sus integrantes. No van cifrados para que todos puedan leerlos, así que técnicamente el administrador del servidor también podría verlos.</li>
+        <li>Si olvidas tu contraseña puedes crear una nueva, pero tu respaldo en la nube solo se recupera si este teléfono todavía tiene tus datos.</li>
+        <li>Puedes borrar tu cuenta cuando quieras: se borran tu cuenta y tu respaldo. Tus gastos en grupos quedan, sin tu cuenta asociada, para que las cuentas de los demás sigan cuadrando.</li>
+      </ul>
+      <p>Administrador: Matías Navea (matinavea-lab). Servidor: Supabase. No se venden ni se comparten datos con nadie.</p>
+    </details>
+    <div class="card">
+      <div class="set-row hidden" id="del-account-row"><label>Cuenta y respaldo en la nube</label><button class="btn danger" id="del-account">Borrar mi cuenta</button></div>
+      <div class="set-row"><label>Datos de este teléfono</label><button class="btn danger" id="del-local">Borrar</button></div>
+    </div>
     <div class="sec"><h3>App</h3></div>
     <div class="card">
       <div class="set-row"><label>Tema</label><div class="seg" id="s-theme" style="width:210px"><button data-t="auto">Auto</button><button data-t="light">Claro</button><button data-t="dark">Oscuro</button></div></div>
@@ -426,8 +442,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
 <div id="toast" class="toast" role="status"><span id="toast-msg"></span><button id="toast-undo" class="hidden">Deshacer</button></div>
 
-<script src="config.js?v=5"></script>
-<script src="vendor/supabase.js?v=5" defer></script>
-<script src="app.js?v=5" defer></script>
+<script src="config.js?v=6"></script>
+<script src="vendor/supabase.js?v=6" defer></script>
+<script src="app.js?v=6" defer></script>
 </body>
 </html>

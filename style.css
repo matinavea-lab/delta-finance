@@ -296,3 +296,8 @@ details.card[open] > summary::after { transform: rotate(90deg); }
 .ob { grid-template-columns: minmax(0, 1fr); }
 .ob-card { min-width: 0; }
 .add-inline .btn { flex: none; }
+.lock { font-size: 11px; background: var(--accent-soft); color: var(--accent); border-radius: 99px; padding: 2px 7px; margin-left: 4px; vertical-align: 1px; }
+.unlock { background: var(--accent-soft); border-radius: 14px; padding: 10px 12px; margin: 8px 0; }
+.unlock p { margin: 0; }
+.howto ul { padding-left: 18px; margin: 8px 0; }
+.howto ul li { margin: 6px 0; }

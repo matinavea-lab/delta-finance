@@ -50,6 +50,14 @@
       else d.members.push({ id: id(), group_id: g.id, name: newName, user_id: me().id, created_at: new Date().toISOString() });
       put(d); return g.id;
     },
+    async deleteAccount() {
+      const d = db(), u = me().id;
+      d.groups.forEach((g) => { if (g.created_by === u) { const h = d.members.find((m) => m.group_id === g.id && m.user_id && m.user_id !== u); if (h) g.created_by = h.user_id; else g.deleted = true; } });
+      d.groups = d.groups.filter((g) => !g.deleted);
+      d.members.forEach((m) => { if (m.user_id === u) m.user_id = null; });
+      delete d.backups[u]; Object.keys(d.users).forEach((e) => { if (d.users[e].id === u) delete d.users[e]; });
+      put(d); localStorage.removeItem(SK);
+    },
     async leaveGroup(gid) { const d = db(); d.members.forEach((m) => { if (m.group_id === gid && m.user_id === me().id) m.user_id = null; }); put(d); },
     async saveExpense(e) {
       const d = db(); if (!isMember(d, e.group_id, me().id)) throw new Error('RLS');
