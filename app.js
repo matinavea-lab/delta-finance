@@ -768,7 +768,7 @@
     const byDate = (a, b) => String(a.created_at).localeCompare(String(b.created_at));
     return {
       async session() { const { data } = await c.auth.getSession(); return toUser(data.session && data.session.user); },
-      async signUp(email, password, name) { const d = chk(await c.auth.signUp({ email, password, options: { data: { name } } })); return { user: d.session ? toUser(d.user) : null, needsConfirm: !d.session }; },
+      async signUp(email, password, name) { const d = chk(await c.auth.signUp({ email, password, options: { data: { name }, emailRedirectTo: 'https://matinavea-lab.github.io/confirmado/' } })); return { user: d.session ? toUser(d.user) : null, needsConfirm: !d.session }; },
       async signIn(email, password) { return toUser(chk(await c.auth.signInWithPassword({ email, password })).user); },
       async signOut() { await c.auth.signOut(); },
       async resetPassword(email) { chk(await c.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
@@ -1435,12 +1435,12 @@
         const r = await api.signUp(email, pass, name);
         S().name = name; save();
         if (r.needsConfirm) { msg.style.color = 'var(--muted)'; msg.textContent = 'Te enviamos un correo para confirmar tu cuenta. Confírmalo y vuelve aquí para entrar.'; authMode = 'login'; renderAuthMode(); return; }
-        $('#auth-sheet').close(); $('#auth-pass').value = '';
+        $('#auth-sheet').close(); $('#auth-pass').value = ''; $('#auth-pass').type = 'password';
         toast(`¡Listo, ${name}! Tu cuenta quedó creada`);
         await afterLogin(r.user, pass);
       } else {
         const u = await api.signIn(email, pass);
-        $('#auth-sheet').close(); $('#auth-pass').value = '';
+        $('#auth-sheet').close(); $('#auth-pass').value = ''; $('#auth-pass').type = 'password';
         toast('Sesión iniciada');
         await afterLogin(u, pass);
       }
@@ -2020,6 +2020,28 @@
     state.meta.analysisSeen = k; save({ silent: true });
     setTimeout(() => toast(`Ya está el análisis de ${cycleTitle(prevC)}: en Inicio toca ‹ y luego "Ver análisis"`), 1200);
   }
+
+  // ---------- Ojito para ver la contraseña ----------
+  const EYE_ON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+  function addEye(input) {
+    if (input.dataset.eye) return;
+    input.dataset.eye = '1';
+    const wrap = document.createElement('span'); wrap.className = 'pw-wrap';
+    input.parentNode.insertBefore(wrap, input); wrap.appendChild(input);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'pw-eye'; b.innerHTML = EYE_ON; b.setAttribute('aria-label', 'Mostrar contraseña');
+    b.addEventListener('click', () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      b.innerHTML = show ? EYE_OFF : EYE_ON;
+      b.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
+      input.focus();
+    });
+    wrap.appendChild(b);
+  }
+  document.querySelectorAll('input[type=password]').forEach(addEye);
+  new MutationObserver(() => document.querySelectorAll('input[type=password]:not([data-eye])').forEach(addEye)).observe(document.body, { childList: true, subtree: true });
 
   // ---------- Tema ----------
   function applyTheme() {
