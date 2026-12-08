@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -43,8 +43,9 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
     <div class="sec"><h3>Límites</h3><button class="link" data-go="settings" data-focus="limits">Editar</button></div>
     <div class="limits" id="limits"></div>
     <div class="card" id="daily"></div>
-    <div class="sec"><h3>Por categoría</h3></div>
+    <div class="sec"><h3>Presupuesto por categoría</h3><button class="link" id="budget-edit">Editar</button></div>
     <div class="card" id="cats"></div>
+    <div class="card analysis-card" id="analysis"></div>
     <div class="sec"><h3>Últimos movimientos</h3><button class="link" data-go="list">Ver todo</button></div>
     <div class="card list" id="recent"></div>
   </section>
@@ -267,6 +268,30 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
   </div>
 </div>
 
+<!-- Presupuestos -->
+<dialog id="budget-sheet" class="sheet">
+  <form method="dialog" class="sheet-in" id="budget-form">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2>Presupuesto mensual</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <p class="small muted" style="margin:0 4px 8px">Cuánto quieres gastar cada mes en cada categoría. Se aplica todos los meses hasta que lo cambies.</p>
+    <div id="budget-rows"></div>
+    <div class="budget-total" id="budget-total"></div>
+    <div class="sheet-actions">
+      <button type="button" class="btn" id="budget-avg">Usar mi promedio</button>
+      <button type="submit" class="btn primary" value="save">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Análisis del mes -->
+<dialog id="analysis-sheet" class="sheet">
+  <form method="dialog" class="sheet-in">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2 id="an-h">Análisis</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <div id="an-body"></div>
+  </form>
+</dialog>
+
 <!-- Cuenta -->
 <dialog id="auth-sheet" class="sheet">
   <form method="dialog" class="sheet-in" id="auth-form">
@@ -442,8 +467,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
 <div id="toast" class="toast" role="status"><span id="toast-msg"></span><button id="toast-undo" class="hidden">Deshacer</button></div>
 
-<script src="config.js?v=6"></script>
-<script src="vendor/supabase.js?v=6" defer></script>
-<script src="app.js?v=6" defer></script>
+<script src="config.js?v=7"></script>
+<script src="vendor/supabase.js?v=7" defer></script>
+<script src="app.js?v=7" defer></script>
 </body>
 </html>

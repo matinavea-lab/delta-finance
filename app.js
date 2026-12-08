@@ -55,6 +55,7 @@
     settings: { name: '', salary: 0, payday: 1, limits: { day: 0, week: 0, month: 0 }, partner: '', share: 50, theme: 'auto', onboarded: false },
     alerts: {}, fixedDone: {}, deleted: {},
     groups: [], groupFixedDone: {},
+    budgets: {}, budgetHist: {},
     biz: null, bizTx: [],
     meta: { updatedAt: 0, lastSync: 0 },
   });
@@ -260,6 +261,24 @@
         return true;
       });
     });
+    // presupuestos por categoría (mes actual)
+    const c = cycle(0), bud = state.budgets || {}, by = spendByCat(c);
+    Object.keys(bud).forEach((id) => {
+      if (!bud[id]) return;
+      const v = by[id] || 0, pct = v / bud[id], name = catOf(id).name;
+      [1, 0.8].some((th) => {
+        if (pct < th) return false;
+        const key = `cat:${id}:${c.start}:${th}`;
+        if (!state.alerts[key]) {
+          state.alerts[key] = true;
+          if (th === 1) state.alerts[`cat:${id}:${c.start}:0.8`] = true;
+          const m = th === 1 ? `Superaste el presupuesto de ${name}: ${money(v)} de ${money(bud[id])}.` : `Llevas el ${Math.round(pct * 100)} % del presupuesto de ${name}: quedan ${money(bud[id] - v)}.`;
+          if (!msg) msg = m;
+          notify(m);
+        }
+        return true;
+      });
+    });
     save();
     return msg;
   }
@@ -363,14 +382,10 @@
       <div class="days">${vals.map((v, i) => `<i class="${days[i] === dayKey() ? 'today' : ''} ${dl && v > dl ? 'over' : ''}" style="height:${Math.max(2, v / max * 100)}%" title="${days[i]}: ${money(v)}"></i>`).join('')}</div>
       <div class="days-axis"><span>${fmtDay(days[0], { day: 'numeric', month: 'short' })}</span><span>${fmtDay(days[days.length - 1], { day: 'numeric', month: 'short' })}</span></div>`;
 
-    // categorías
-    const by = {};
-    allTx().filter((t) => t.type === 'gasto' && inRange(t, c.start, c.end)).forEach((t) => { by[t.cat] = (by[t.cat] || 0) + mine(t); });
-    const rows = Object.entries(by).sort((a, b) => b[1] - a[1]);
-    $('#cats').innerHTML = rows.length ? rows.map(([id, v]) => {
-      const ct = catOf(id);
-      return `<div class="cat-row"><span class="dot" style="background:${ct.color}"></span><div class="nm">${esc(ct.name)}<div class="bar"><i style="width:${v / rows[0][1] * 100}%;background:${ct.color}"></i></div></div><div class="amt">${money(v)}<small>${Math.round(v / spent * 100)} %</small></div></div>`;
-    }).join('') : '<div class="empty">Sin gastos en este periodo.</div>';
+    // presupuestos por categoría y análisis
+    if (cur) snapshotBudgets();
+    renderBudgets(c, spent);
+    renderAnalysisCard(c);
 
     const recent = allTx().filter((t) => inRange(t, c.start, c.end)).sort(sortTx).slice(0, 5);
     $('#recent').innerHTML = recent.length ? recent.map(txRow).join('') : '<div class="empty">Toca + para registrar un gasto, o el botón de arriba para pegar una notificación del banco.</div>';
@@ -811,7 +826,7 @@
     const out = migrate({ ...older, ...newer });
     out.deleted = del;
     ['tx', 'fixed', 'settles', 'bizTx'].forEach((k) => { out[k] = mergeById(local[k], remote[k], del); });
-    ['alerts', 'fixedDone', 'groupFixedDone', 'rules'].forEach((k) => { out[k] = { ...(older[k] || {}), ...(newer[k] || {}) }; });
+    ['alerts', 'fixedDone', 'groupFixedDone', 'rules', 'budgetHist'].forEach((k) => { out[k] = { ...(older[k] || {}), ...(newer[k] || {}) }; });
     out.groups = local.groups;
     out.meta = { ...local.meta, updatedAt: Math.max(local.meta.updatedAt || 0, remote.meta.updatedAt || 0), owner: local.meta.owner };
     return out;
@@ -1685,6 +1700,233 @@
     location.reload();
   });
 
+  // =====================================================================
+  // ---------- Presupuestos por categoría y análisis del mes ----------
+  // =====================================================================
+  const round5 = (n) => Math.max(5000, Math.ceil(n / 5000) * 5000);
+  // el presupuesto del mes actual es el vigente; cada mes guarda una copia para poder comparar después
+  function budgetsFor(c) {
+    if (c.start === cycle(0).start) return state.budgets || {};
+    return (state.budgetHist || {})[c.start] || state.budgets || {};
+  }
+  function snapshotBudgets() {
+    const k = cycle(0).start;
+    const cur = JSON.stringify(state.budgets || {});
+    if (JSON.stringify((state.budgetHist || {})[k] || {}) !== cur) { state.budgetHist = { ...(state.budgetHist || {}), [k]: JSON.parse(cur) }; save({ silent: true }); }
+  }
+  function spendByCat(c) {
+    const by = {};
+    allTx().filter((t) => t.type === 'gasto' && inRange(t, c.start, c.end)).forEach((t) => { by[t.cat] = (by[t.cat] || 0) + mine(t); });
+    return by;
+  }
+  const totalBudget = (b) => Object.values(b).reduce((s, v) => s + (v || 0), 0);
+  function cycleProgress(c) {
+    const today = parseKey(dayKey());
+    const total = Math.round((c.endD - c.startD) / 864e5) + 1;
+    if (today > c.endD) return { frac: 1, total, closed: true };
+    const done = Math.round((today - c.startD) / 864e5) + 1;
+    return { frac: done / total, total, closed: false };
+  }
+
+  // proyección al cierre: lo gastado + el resto del mes a tu ritmo habitual (o al ritmo actual si no hay historial)
+  function projectCat(c, id, v) {
+    const pr = cycleProgress(c);
+    if (pr.closed) return v;
+    const avg = avgSpend(id, 3, -1);
+    if (avg) return v + (1 - pr.frac) * avg;
+    return pr.frac >= 0.15 ? v / pr.frac : v;
+  }
+  function projectTotal(c, by) {
+    const ids = new Set(Object.keys(by));
+    for (let i = 1; i <= 3; i++) Object.keys(spendByCat(cycle(-i))).forEach((k) => ids.add(k));
+    return [...ids].reduce((s, id) => s + projectCat(c, id, by[id] || 0), 0);
+  }
+  function renderBudgets(c, spent) {
+    const b = budgetsFor(c), by = spendByCat(c);
+    const ids = [...new Set(Object.keys(b).filter((k) => b[k] > 0).concat(Object.keys(by)))];
+    const budgeted = ids.filter((id) => b[id] > 0);
+    const pr = cycleProgress(c);
+    if (!ids.length) {
+      $('#cats').innerHTML = '<div class="empty">Sin gastos en este periodo.<br><button class="link" id="budget-start">Definir presupuestos</button></div>';
+      $('#budget-start').addEventListener('click', openBudgets);
+      return;
+    }
+    const rows = ids.sort((a, z) => {
+      const pa = b[a] ? (by[a] || 0) / b[a] : -1, pz = b[z] ? (by[z] || 0) / b[z] : -1;
+      return (pz - pa) || ((by[z] || 0) - (by[a] || 0));
+    });
+    const maxNoBudget = Math.max(1, ...rows.filter((id) => !b[id]).map((id) => by[id] || 0));
+    let head = '';
+    if (budgeted.length) {
+      const T = totalBudget(b), U = budgeted.reduce((s, id) => s + (by[id] || 0), 0), L = T - U;
+      const p = Math.min(100, U / T * 100);
+      head = `<div class="budget-sum"><div><span class="small muted">Presupuesto ${money(T)}</span><b class="${L < 0 ? 'neg' : ''}">${L >= 0 ? `Quedan ${money(L)}` : `Te pasaste ${money(-L)}`}</b></div>
+        <div class="bar ${p >= 100 ? 'over' : p >= 80 ? 'warn' : ''}"><i style="width:${p}%"></i>${!pr.closed ? `<em style="left:${pr.frac * 100}%"></em>` : ''}</div></div>`;
+    } else {
+      head = '<button class="link budget-cta" id="budget-start">Define cuánto quieres gastar en cada categoría</button>';
+    }
+    $('#cats').innerHTML = head + rows.map((id) => {
+      const ct = catOf(id), v = by[id] || 0, bud = b[id] || 0;
+      if (!bud) return `<div class="cat-row"><span class="dot" style="background:${ct.color}"></span><div class="nm">${esc(ct.name)}<div class="bar"><i style="width:${v / maxNoBudget * 100}%;background:${ct.color}"></i></div></div><div class="amt">${money(v)}<small>${spent ? Math.round(v / spent * 100) : 0} % · sin presupuesto</small></div></div>`;
+      const p = v / bud, left = bud - v;
+      const cls = p >= 1 ? 'over' : p >= 0.8 ? 'warn' : '';
+      return `<div class="cat-row" data-bcat="${id}"><span class="dot" style="background:${ct.color}"></span><div class="nm">${esc(ct.name)}<div class="bar ${cls}"><i style="width:${Math.min(100, p * 100)}%"></i>${!pr.closed ? `<em style="left:${pr.frac * 100}%"></em>` : ''}</div></div>
+        <div class="amt">${money(v)}<small class="${left < 0 ? 'neg' : ''}">${left >= 0 ? `quedan ${money(left)}` : `${money(-left)} de más`} · de ${short(bud)}</small></div></div>`;
+    }).join('');
+    const bs = $('#budget-start'); if (bs) bs.addEventListener('click', openBudgets);
+  }
+  $('#cats').addEventListener('click', (e) => { if (e.target.closest('[data-bcat]')) openAnalysis(); });
+
+  // tarjeta corta del análisis en Inicio
+  function renderAnalysisCard(c) {
+    const b = budgetsFor(c), by = spendByCat(c), pr = cycleProgress(c);
+    const spent = Object.values(by).reduce((s, v) => s + v, 0);
+    const T = totalBudget(b);
+    const box = $('#analysis');
+    if (!spent && !T) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    let txt;
+    if (!pr.closed) {
+      const proj = pr.frac >= 0.15 || hasData(cycle(-1)) ? projectTotal(c, by) : null;
+      const over = proj == null ? [] : Object.keys(b).filter((id) => b[id] && projectCat(c, id, by[id] || 0) > b[id] * 1.05);
+      txt = proj == null ? 'Al avanzar el mes verás si vas en línea con tu presupuesto.'
+        : T ? `A este ritmo terminarás el mes en <b>${money(proj)}</b> de ${money(T)} presupuestados.${over.length ? ` Ojo con <b>${over.slice(0, 2).map((id) => esc(catOf(id).name)).join('</b> y <b>')}</b>.` : ' Vas bien.'}`
+          : `A este ritmo terminarás el mes gastando <b>${money(proj)}</b>.`;
+    } else {
+      const overs = Object.keys(b).filter((id) => b[id] && (by[id] || 0) > b[id]).sort((x, z) => ((by[z] || 0) - b[z]) - ((by[x] || 0) - b[x]));
+      txt = T ? `Gastaste <b>${money(spent)}</b> de ${money(T)} presupuestados.${overs.length ? ` Te pasaste en <b>${esc(catOf(overs[0]).name)}</b> (${money((by[overs[0]] || 0) - b[overs[0]])} de más).` : ' Cumpliste todos tus presupuestos.'}`
+        : `Gastaste <b>${money(spent)}</b>. Define presupuestos para comparar mes a mes.`;
+    }
+    box.innerHTML = `<div class="an-row"><div><h3>${pr.closed ? 'Cómo te fue' : 'Cómo vas este mes'}</h3><p>${txt}</p></div></div><button class="btn wide" id="an-open">Ver análisis y sugerencias</button>`;
+    $('#an-open').addEventListener('click', openAnalysis);
+  }
+
+  // editor de presupuestos
+  function avgSpend(cat, n = 3, endOffset = -1) {
+    const vals = [];
+    for (let i = 0; i < n; i++) { const c = cycle(endOffset - i); const v = spendByCat(c)[cat] || 0; if (hasData(c)) vals.push(v); }
+    return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : 0;
+  }
+  const hasData = (c) => allTx().some((t) => inRange(t, c.start, c.end));
+  function budgetTotalLine() {
+    const T = $$('#budget-rows input').reduce((s, el) => s + pesos(el.value), 0);
+    const inc = S().salary;
+    $('#budget-total').innerHTML = `<span>Total presupuestado</span><b>${money(T)}</b>${inc ? `<span class="small ${T > inc ? 'neg' : 'muted'}">${T > inc ? `${money(T - inc)} más que tu sueldo` : `Sin asignar: ${money(inc - T)} de tu sueldo`}</span>` : ''}`;
+  }
+  function openBudgets() {
+    const b = state.budgets || {};
+    $('#budget-rows').innerHTML = state.cats.map((ct) => {
+      const avg = avgSpend(ct.id);
+      return `<div class="budget-row" data-cat="${ct.id}"><span class="dot" style="background:${ct.color}"></span><div class="bn">${esc(ct.name)}${avg ? `<small>promedio ${money(avg)}</small>` : ''}</div><input inputmode="numeric" placeholder="Sin límite" value="${b[ct.id] ? b[ct.id].toLocaleString('es-CL') : ''}"></div>`;
+    }).join('');
+    $$('#budget-rows input').forEach((el) => { moneyInput(el); el.addEventListener('input', budgetTotalLine); });
+    budgetTotalLine();
+    $('#budget-sheet').showModal();
+  }
+  $('#budget-edit').addEventListener('click', openBudgets);
+  $('#budget-avg').addEventListener('click', () => {
+    let n = 0;
+    $$('#budget-rows .budget-row').forEach((r) => {
+      const inp = r.querySelector('input'); if (pesos(inp.value)) return;
+      const avg = avgSpend(r.dataset.cat) || (spendByCat(cycle(0))[r.dataset.cat] || 0);
+      if (avg) { inp.value = round5(avg).toLocaleString('es-CL'); n++; }
+    });
+    budgetTotalLine();
+    toast(n ? `Sugerí ${n} ${n === 1 ? 'presupuesto' : 'presupuestos'} según lo que sueles gastar` : 'Aún no hay suficientes gastos para calcular un promedio');
+  });
+  $('#budget-form').addEventListener('submit', (e) => {
+    if (e.submitter && e.submitter.value !== 'save') return;
+    const snap = snapshot();
+    const nb = {};
+    $$('#budget-rows .budget-row').forEach((r) => { const v = pesos(r.querySelector('input').value); if (v) nb[r.dataset.cat] = v; });
+    state.budgets = nb;
+    snapshotBudgets(); save(); renderHome();
+    toast(Object.keys(nb).length ? 'Presupuestos guardados' : 'Presupuestos quitados', snap);
+  });
+
+  // análisis completo con sugerencias
+  let anSugg = [];
+  function suggestions(c, off) {
+    // usa hasta 3 meses cerrados que terminan en el mes mirado (o en el anterior, si es el actual)
+    const endOff = cycleProgress(c).closed ? off : -1;
+    const b = state.budgets || {};
+    const months = [];
+    for (let i = 0; i < 3; i++) { const cc = cycle(endOff - i); if (hasData(cc)) months.push({ c: cc, by: spendByCat(cc), b: budgetsFor(cc) }); }
+    if (!months.length) return [];
+    const out = [];
+    const cats = new Set(Object.keys(b).concat(...months.map((m) => Object.keys(m.by))));
+    cats.forEach((id) => {
+      if (id === 'inc') return;
+      const vals = months.map((m) => m.by[id] || 0), avg = vals.reduce((s, v) => s + v, 0) / vals.length, name = catOf(id).name;
+      const bud = b[id] || 0;
+      if (!bud) { if (avg >= 5000) out.push({ id, to: round5(avg), why: `Gastas en promedio ${money(avg)} y no tiene presupuesto.`, kind: 'nuevo' }); return; }
+      const overs = months.filter((m) => (m.by[id] || 0) > (m.b[id] || bud)).length;
+      if (overs >= Math.min(2, months.length) && round5(avg) > bud) out.push({ id, to: round5(avg), why: `Te pasaste en ${overs} de ${months.length} ${months.length === 1 ? 'mes' : 'meses'} (promedio ${money(avg)}). Súbelo o busca dónde recortar.`, kind: 'subir' });
+      else if (months.length >= 2 && vals.every((v) => v < bud * 0.7)) { const to = round5(Math.max(...vals) * 1.1); if (to < bud) out.push({ id, to, why: `Usaste menos del 70 % en ${months.length} meses. Bajarlo libera ${money(bud - to)} al mes.`, kind: 'bajar' }); }
+      void name;
+    });
+    return out.sort((x, z) => ({ subir: 0, nuevo: 1, bajar: 2 }[x.kind] - { subir: 0, nuevo: 1, bajar: 2 }[z.kind]));
+  }
+  function openAnalysis() {
+    const c = cycle(per), b = budgetsFor(c), by = spendByCat(c), pr = cycleProgress(c);
+    const spent = Object.values(by).reduce((s, v) => s + v, 0), T = totalBudget(b);
+    const proj = !pr.closed && (pr.frac >= 0.15 || hasData(cycle(-1)));
+    const projT = proj ? projectTotal(c, by) : 0;
+    $('#an-h').textContent = `Análisis · ${cycleTitle(c)}`;
+    const ids = [...new Set(Object.keys(b).filter((k) => b[k] > 0).concat(Object.keys(by)))];
+    const rows = ids.map((id) => {
+      const v = by[id] || 0, est = proj ? projectCat(c, id, v) : v, bud = b[id] || 0;
+      return { id, v, est, bud, diff: bud ? est - bud : null };
+    }).sort((x, z) => ((z.diff ?? -1e15) - (x.diff ?? -1e15)) || (z.v - x.v));
+    // promedio de los 3 meses anteriores para comparar
+    const prevAvg = {};
+    const prev = [1, 2, 3].map((i) => cycle(per - i)).filter(hasData).map(spendByCat);
+    ids.forEach((id) => { if (prev.length) prevAvg[id] = prev.reduce((s, m) => s + (m[id] || 0), 0) / prev.length; });
+    const top = Object.entries(by).sort((x, z) => z[1] - x[1]).slice(0, 3);
+    anSugg = suggestions(c, per);
+    let h = `<div class="an-summary">
+      <div><span>${pr.closed ? 'Gastaste' : 'Llevas'}</span><b>${money(spent)}</b></div>
+      ${T ? `<div><span>Presupuesto</span><b>${money(T)}</b></div>` : ''}
+      ${proj ? `<div><span>Proyección a fin de mes</span><b class="${T && projT > T ? 'neg' : ''}">${money(projT)}</b></div>` : ''}
+    </div>`;
+    if (top.length) h += `<h3 class="an-h">Dónde gastas más</h3>` + top.map(([id, v]) => `<div class="an-top"><span class="dot" style="background:${catOf(id).color}"></span><span>${esc(catOf(id).name)}</span><b>${spent ? Math.round(v / spent * 100) : 0} %</b><span class="muted">${money(v)}</span></div>`).join('');
+    if (rows.length) {
+      h += `<h3 class="an-h">Por categoría${proj ? ' <span class="small muted">(proyección al cierre)</span>' : ''}</h3>`;
+      h += rows.map((r) => {
+        const ct = catOf(r.id);
+        const vsPrev = prevAvg[r.id] ? Math.round(((proj ? r.est : r.v) - prevAvg[r.id]) / prevAvg[r.id] * 100) : null;
+        const status = r.bud ? (r.diff > 0 ? `<span class="neg">${money(r.diff)} sobre</span>` : `<span class="pos">${money(-r.diff)} bajo</span>`) : '<span class="muted">sin presupuesto</span>';
+        return `<div class="an-cat"><div class="an-cat-top"><span class="dot" style="background:${ct.color}"></span><b>${esc(ct.name)}</b><span class="an-amt">${money(proj ? r.est : r.v)}${r.bud ? ` <small>/ ${money(r.bud)}</small>` : ''}</span></div>
+          <div class="an-cat-sub">${status}${vsPrev != null && Math.abs(vsPrev) >= 5 ? ` · ${vsPrev > 0 ? '▲' : '▼'} ${Math.abs(vsPrev)} % vs tu promedio` : ''}</div></div>`;
+      }).join('');
+    }
+    h += `<h3 class="an-h">Sugerencias de presupuesto</h3>`;
+    if (!anSugg.length) h += `<p class="small muted">${hasData(cycle(-1)) || pr.closed ? 'Tus presupuestos calzan con lo que gastas. No hay cambios que sugerir.' : 'Las sugerencias aparecen cuando tengas al menos un mes completo de gastos.'}</p>`;
+    else {
+      h += anSugg.map((s, i) => `<label class="an-sug"><input type="checkbox" data-s="${i}" checked><div><b>${esc(catOf(s.id).name)}: ${(state.budgets || {})[s.id] ? `${money(state.budgets[s.id])} → ` : ''}${money(s.to)}</b><span>${esc(s.why)}</span></div></label>`).join('');
+      h += `<button type="button" class="btn primary wide" id="an-apply" style="margin-top:12px">Aplicar las marcadas</button>`;
+    }
+    $('#an-body').innerHTML = h;
+    const ap = $('#an-apply');
+    if (ap) ap.addEventListener('click', () => {
+      const snap = snapshot();
+      const pick = $$('#an-body [data-s]').filter((x) => x.checked).map((x) => anSugg[+x.dataset.s]);
+      if (!pick.length) return;
+      state.budgets = { ...(state.budgets || {}) };
+      pick.forEach((s) => { state.budgets[s.id] = s.to; });
+      snapshotBudgets(); save(); $('#analysis-sheet').close(); renderHome();
+      toast(`${pick.length} ${pick.length === 1 ? 'presupuesto actualizado' : 'presupuestos actualizados'}`, snap);
+    });
+    $('#analysis-sheet').showModal();
+  }
+  // al empezar un mes nuevo, avisa una vez que el análisis del anterior está listo
+  function monthEndNudge() {
+    const prevC = cycle(-1), k = prevC.start;
+    if (!S().onboarded || state.meta.analysisSeen === k || !hasData(prevC)) return;
+    state.meta.analysisSeen = k; save({ silent: true });
+    setTimeout(() => toast(`Ya está el análisis de ${cycleTitle(prevC)}: en Inicio toca ‹ y luego "Ver análisis"`), 1200);
+  }
+
   // ---------- Tema ----------
   function applyTheme() {
     const t = S().theme;
@@ -1729,6 +1971,7 @@
   ensureFixed();
   importFromURL();
   renderAll();
+  monthEndNudge();
   (async () => {
     if (!api) { handleJoinParam(); return; }
     try { user = await api.session(); } catch (e) { user = null; }

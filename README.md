@@ -9,6 +9,7 @@ Paleta: Charcoal Blue #202833 y Pearl #EAE0C8, con modo oscuro y claro.
 App web instalable (PWA) para controlar gastos de forma simple. Los datos se guardan en el teléfono y, con cuenta, también en la nube.
 
 - **Inicio**: disponible del mes según tu sueldo y día de pago, cuánto puedes gastar al día, límites diario/semanal/mensual, gasto por día y por categoría.
+- **Presupuestos**: un monto mensual por categoría (supermercado, ocio, transporte…) con lo que queda disponible en cada una, avisos al 80 % y 100 %, y un análisis del mes con proyección al cierre, dónde gastas más, comparación con tu promedio y sugerencias para ajustar cada presupuesto (aplicables con un toque).
 - **Movimientos**: lista por día con buscador; editar o borrar con opción de deshacer. Incluye tu parte de los gastos de grupos.
 - **Compartidos**: grupos (pareja, casa/roomies, familia, viaje, amigos) sincronizados entre teléfonos. El creador nombra a los integrantes y comparte un link o código; quien se une elige su nombre de la lista. Delta calcula quién le debe a quién y propone cómo quedar a mano. Tu parte de cada gasto se suma a tus movimientos.
 - **Negocio**: asistente de inicio (nombre, rubro, productos o servicios con precio, costos habituales, meta mensual y si la plata va separada o junto a la tuya). Venta rápida con un toque, costos, ganancia del mes, ticket promedio, lo más vendido y retiros hacia tus finanzas personales.
