@@ -710,8 +710,17 @@
   });
   $('#s-theme').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; S().theme = b.dataset.t; save(); applyTheme(); renderSettings(); });
 
+
+  // Apoya el proyecto: opinión pública y aporte voluntario (el link de aporte vive en matinavea-lab.github.io/apoyo.json)
+  let supportCfg = null;
+  function applySupport(root = document) {
+    const put = (j) => $$('[data-donate]', root).forEach((a) => { if (j && j.donateUrl) { a.href = j.donateUrl; a.classList.remove('hidden'); if (j.label) a.textContent = j.label; } });
+    if (supportCfg) { put(supportCfg); return; }
+    fetch('https://matinavea-lab.github.io/apoyo.json', { cache: 'no-cache' }).then((r) => r.json()).then((j) => { supportCfg = j; put(j); }).catch(() => {});
+  }
   function renderSettings() {
     renderAccount();
+    applySupport();
     renderLegacy();
     setMoneyField($('#s-salary'), S().salary);
     setMoneyField($('#s-lday'), S().limits.day);

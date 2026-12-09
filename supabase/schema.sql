@@ -171,7 +171,7 @@ grant execute on function public.delete_account() to authenticated;
 -- Cualquiera puede leerlas; solo quien tiene cuenta escribe, una reseña por app, y solo edita o borra la suya.
 create table if not exists public.app_reviews (
   id uuid primary key default gen_random_uuid(),
-  app text not null check (app in ('delta-finance', 'phi-tasks')),
+  app text not null check (app in ('delta-finance', 'phi-tasks', 'sigma-fit')),
   user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
   author_name text not null check (char_length(author_name) between 1 and 40),
   rating int not null check (rating between 1 and 5),
@@ -181,6 +181,10 @@ create table if not exists public.app_reviews (
   unique (app, user_id)
 );
 create index if not exists app_reviews_app_idx on public.app_reviews(app, created_at desc);
+-- Opiniones: Sigma Fit también puede recibir reseñas
+alter table public.app_reviews drop constraint if exists app_reviews_app_check;
+alter table public.app_reviews add constraint app_reviews_app_check check (app in ('delta-finance', 'phi-tasks', 'sigma-fit'));
+
 alter table public.app_reviews enable row level security;
 drop policy if exists reviews_read on public.app_reviews;
 create policy reviews_read on public.app_reviews for select using (true);

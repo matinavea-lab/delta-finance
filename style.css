@@ -408,3 +408,4 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .ob-actions { display: flex; gap: 8px; margin-top: 22px; }
 .ob-actions .btn { flex: 1; }
 .ob-tip { background: var(--accent-soft); border-radius: 14px; padding: 12px 14px; font-size: 13.5px; color: var(--muted); margin-top: 14px; line-height: 1.45; }
+a.btn { display: inline-block; text-align: center; text-decoration: none; }

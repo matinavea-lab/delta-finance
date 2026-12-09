@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -166,6 +166,9 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       </ol>
       <p>El registro 100 % automático (sin pegar) llegará con las cuentas: el atajo enviará el gasto directo a tu cuenta.</p>
     </details>
+    <div class="sec"><h3>Apoya el proyecto</h3></div>
+    <div class="card"><p class="small muted" style="margin:2px 2px 0">Delta Finance es gratis y sin publicidad. Si te sirve, cuéntalo en una opinión o ayuda a mantenerla.</p>
+      <div class="row-btns"><a class="btn" href="https://matinavea-lab.github.io/apps/delta-finance/#opiniones" target="_blank" rel="noopener">Dejar una opinión</a><a class="btn primary hidden" data-donate target="_blank" rel="noopener">Aportar</a></div></div>
     <div class="sec"><h3>Privacidad</h3></div>
     <details class="card howto">
       <summary>Quién puede ver tus datos</summary>
@@ -475,8 +478,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
 <div id="toast" class="toast" role="status"><span id="toast-msg"></span><button id="toast-undo" class="hidden">Deshacer</button></div>
 
-<script src="config.js?v=16"></script>
-<script src="vendor/supabase.js?v=16" defer></script>
-<script src="app.js?v=16" defer></script>
+<script src="config.js?v=17"></script>
+<script src="vendor/supabase.js?v=17" defer></script>
+<script src="app.js?v=17" defer></script>
 </body>
 </html>
