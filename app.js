@@ -885,6 +885,11 @@
       async leaveGroup(gid) { chk(await c.rpc('leave_group', { gid })); },
       async deleteAccount() { chk(await c.rpc('delete_account')); await c.auth.signOut(); },
       async saveExpense(e) { chk(await c.from('group_expenses').upsert({ ...e, updated_at: new Date().toISOString() })); },
+      async readReceipt(image) {
+        const { data, error } = await c.functions.invoke(CFG.notifyFunction || 'notify', { body: { type: 'receipt', image, mediaType: 'image/jpeg' } });
+        if (error) { let m = error.message; try { const b = await error.context.json(); if (b && b.error) m = b.error; } catch (e) {} throw new Error(m); }
+        return data;
+      },
       async notify(expense_id, action) { const { data, error } = await c.functions.invoke(CFG.notifyFunction || 'notify', { body: { expense_id, action } });
         if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch (e) {} throw new Error(m); }
         return data; },
@@ -2224,6 +2229,30 @@
       img.src = url;
     });
   }
+  // foto liviana para la IA: JPEG de ~1600 px
+  function photoForAI(file) {
+    return new Promise((ok, fail) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+        cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+        ok(cv.toDataURL('image/jpeg', 0.82).split(',')[1]);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('No se pudo abrir la foto')); };
+      img.src = url;
+    });
+  }
+  function fromAI(d) {
+    const items = [];
+    (d && Array.isArray(d.items) ? d.items : []).forEach((it) => {
+      const price = Math.round(Number(it.price) || 0), qty = Math.max(1, Math.round(Number(it.qty) || 1)), name = String(it.name || 'Ítem').trim().slice(0, 60);
+      if (price <= 0) return;
+      if (qty > 1 && qty < 20 && price % qty === 0) for (let i = 0; i < qty; i++) items.push({ name, price: price / qty });
+      else items.push({ name: qty > 1 ? `${name} (x${qty})` : name, price });
+    });
+    return { items, total: Math.round(Number(d && d.total) || 0), tip: Math.round(Number(d && d.tip) || 0), place: d && d.place ? String(d.place).slice(0, 60) : '' };
+  }
   const SKIP = /\b(sub\s*-?\s*total|total|propina|servicio|tip|iva|neto|exento|efectivo|vuelto|cambio|tarjeta|debito|d[eé]bito|credito|cr[eé]dito|redcompra|transbank|rut|boleta|factura|folio|fecha|hora|mesa|garz[oó]n|mesero|caja|cajero|cliente|descuento|dcto|giro|direcci[oó]n|tel[eé]fono|www|gracias|sii|timbre|pago|cuotas|comensales|personas)\b/i;
   function parseReceipt(text) {
     const items = []; let total = 0, tip = 0;
@@ -2256,6 +2285,23 @@
     const st = () => $('#bl-scan-st'), set = (t) => { const x = st(); if (x) x.textContent = t; };
     const btn = $('#bl-scan'); if (btn) btn.disabled = true;
     try {
+      let r = null;
+      if (user && api && api.readReceipt) {
+        try {
+          set('Leyendo la boleta con IA…');
+          r = fromAI(await api.readReceipt(await photoForAI(f)));
+          if (!r.items.length) r = null;
+        } catch (err) { console.warn('Lector con IA no disponible:', err.message); r = null; }
+      }
+      if (r) {
+        bill.items = bill.items.concat(r.items.map((it) => ({ id: uid(), name: it.name, price: it.price, who: [] })));
+        if (r.total) bill.printedTotal = r.total;
+        if (r.tip) bill.tip = { mode: 'amount', pct: bill.tip.pct, amount: r.tip };
+        if (r.place && !bill.place) bill.place = r.place;
+        saveDraft(); renderBill();
+        set(`Encontré ${r.items.length} ${r.items.length === 1 ? 'ítem' : 'ítems'}${r.total ? ` y un total de ${money(r.total)}` : ''}. Revisa nombres y precios.`);
+        return;
+      }
       set('Preparando el lector… (la primera vez tarda un poco)');
       const T = await loadOCR();
       const cv = await prepImage(f);
@@ -2263,7 +2309,7 @@
       const wk = await T.createWorker('spa', 1, { logger: (m) => { if (m.status === 'recognizing text') set(`Leyendo la boleta… ${Math.round((m.progress || 0) * 100)} %`); } });
       await wk.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
       const { data } = await wk.recognize(cv); wk.terminate();
-      const r = parseReceipt(data.text || '');
+      r = parseReceipt(data.text || '');
       if (!r.items.length) { set('No encontré ítems. Prueba con más luz y la boleta estirada, o agrégalos a mano.'); return; }
       bill.items = bill.items.concat(r.items.map((it) => ({ id: uid(), name: it.name, price: it.price, who: [] })));
       if (r.total) bill.printedTotal = r.total;

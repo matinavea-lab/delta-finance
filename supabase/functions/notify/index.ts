@@ -3,6 +3,7 @@
 // Funciona con la sesión de quien llama (sin clave de administrador): las reglas RLS y la
 // función push_targets() de la base de datos deciden qué puede ver.
 // Secretos necesarios: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:tu-correo).
+// Para leer boletas con Claude: ANTHROPIC_API_KEY (y opcional RECEIPT_MODEL).
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 
@@ -44,6 +45,44 @@ Deno.serve(async (req) => {
     if (!user) return fail(`Sesión no válida: ${ue?.message || "sin usuario"}`, 401);
 
     const payload = await req.json();
+
+    // ---- Leer una boleta con Claude (Delta → Dividir boleta). Secreto: ANTHROPIC_API_KEY ----
+    if (payload.type === "receipt") {
+      const key = (Deno.env.get("ANTHROPIC_API_KEY") || "").trim();
+      if (!key) return fail("Falta el secreto ANTHROPIC_API_KEY", 503);
+      const img = String(payload.image || "");
+      if (!img || img.length > 6_000_000) return fail("Imagen vacía o demasiado grande", 400);
+      const prompt = `Esta es la foto de una boleta o cuenta de un restaurante o comercio de Chile. Extrae lo consumido.
+Responde SOLO con JSON válido, sin texto adicional, con esta forma:
+{"place": string|null, "items": [{"name": string, "qty": number, "price": number}], "subtotal": number|null, "tip": number|null, "total": number|null}
+Reglas:
+- "price" es el monto total de esa línea en pesos chilenos, como entero sin puntos (ej. 2 x 3.500 → qty 2, price 7000).
+- "name" como aparece, corregido para que se lea bien (ej. "SCHOP KUNSTMANN 500CC" → "Schop Kunstmann 500 cc").
+- No incluyas como ítems el subtotal, total, propina, IVA, descuentos, medios de pago ni datos del local.
+- Si un descuento afecta a un ítem, usa el precio final de ese ítem.
+- "tip" es la propina o cargo por servicio si aparece; si no, null.
+- Si la foto no es una boleta o no se lee, responde {"items": []}.`;
+      const r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({
+          model: Deno.env.get("RECEIPT_MODEL") || "claude-haiku-5-5",
+          max_tokens: 2000,
+          messages: [{ role: "user", content: [
+            { type: "image", source: { type: "base64", media_type: payload.mediaType || "image/jpeg", data: img } },
+            { type: "text", text: prompt },
+          ] }],
+        }),
+      });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) return fail(`Claude: ${out?.error?.message || r.status}`, 502);
+      const text = (out.content || []).map((c: { text?: string }) => c.text || "").join("");
+      const m = text.match(/\{[\s\S]*\}/);
+      let data: Record<string, unknown> = { items: [] };
+      try { data = m ? JSON.parse(m[0]) : data; } catch (_) { return fail("No se pudo interpretar la respuesta", 502); }
+      return json(data);
+    }
+
     webpush.setVapidDetails((Deno.env.get("VAPID_SUBJECT") || "mailto:avisos@example.com").trim(), (Deno.env.get("VAPID_PUBLIC_KEY") || "").trim(), (Deno.env.get("VAPID_PRIVATE_KEY") || "").trim());
 
     // ---- Sigma Fit: avisos de la comunidad (seguir, me gusta, comentario, copia) ----
