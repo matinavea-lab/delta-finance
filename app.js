@@ -1,4 +1,4 @@
-// Delta Finance — control de gastos simple (PWA). Datos guardados en localStorage.
+// Phinance — control de gastos simple (PWA). Datos guardados en localStorage.
 (() => {
   'use strict';
   const KEY = 'delta-finance-v1';
@@ -333,7 +333,7 @@
     return msg;
   }
   function notify(body) {
-    try { if ('Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification('Delta', { body, icon: 'icons/icon-192.png' })); } catch (e) {}
+    try { if ('Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.ready.then((r) => r.showNotification('Phinance', { body, icon: 'icons/icon-192.png' })); } catch (e) {}
   }
 
   // ---------- Aviso flotante ----------
@@ -701,10 +701,10 @@
   $('#s-partner').addEventListener('change', (e) => { S().partner = e.target.value.trim(); save(); });
   $('#s-share').addEventListener('change', (e) => { S().share = +e.target.value; save(); });
   $('#s-notify').addEventListener('click', async () => {
-    if (!('Notification' in window)) { toast('En iPhone, instala Delta en la pantalla de inicio para recibir avisos'); return; }
+    if (!('Notification' in window)) { toast('En iPhone, instala Phinance en la pantalla de inicio para recibir avisos'); return; }
     if (pushOn()) { await disablePush(); renderSettings(); toast('Avisos de grupos desactivados en este teléfono'); return; }
     const r = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
-    if (r !== 'granted') { renderSettings(); toast('Avisos no permitidos; igual verás lo nuevo dentro de Delta'); return; }
+    if (r !== 'granted') { renderSettings(); toast('Avisos no permitidos; igual verás lo nuevo dentro de Phinance'); return; }
     const ok = await enablePush(false);
     renderSettings();
     toast(ok ? 'Avisos activados: te llegarán los gastos que agreguen en tus grupos' : user ? 'Avisos de límites activados' : 'Avisos de límites activados. Inicia sesión para recibir los de tus grupos');
@@ -728,7 +728,7 @@
     setMoneyField($('#s-lweek'), S().limits.week);
     setMoneyField($('#s-lmonth'), S().limits.month);
     fillSelect($('#s-payday'), dayOpts, S().payday);
-    { const nx = cycle(1).startD; $('#s-payhint').textContent = `${S().payday === -1 ? 'Lunes a viernes, sin contar feriados. ' : ''}Próximo pago: ${nx.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })}. El mes de Delta va de un día de pago al siguiente.`; }
+    { const nx = cycle(1).startD; $('#s-payhint').textContent = `${S().payday === -1 ? 'Lunes a viernes, sin contar feriados. ' : ''}Próximo pago: ${nx.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })}. El mes de Phinance va de un día de pago al siguiente.`; }
     $('#s-partner').value = S().partner;
     fillSelect($('#s-share'), [25, 30, 40, 50, 60, 70, 75].map((v) => [v, v + ' %']), S().share);
     const perm = 'Notification' in window ? Notification.permission : 'na';
@@ -821,7 +821,7 @@
   $('#imp-file').addEventListener('change', async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try { const p = JSON.parse(await f.text()); if (!p || !Array.isArray(p.tx)) throw 0; const snap = snapshot(); localStorage.setItem(KEY, JSON.stringify(p)); state = load(); save(); applyTheme(); renderAll(); toast('Respaldo importado', snap); }
-    catch (err) { toast('Ese archivo no es un respaldo de Delta'); }
+    catch (err) { toast('Ese archivo no es un respaldo de Phinance'); }
     e.target.value = '';
   });
 
@@ -1089,7 +1089,7 @@
       list.innerHTML = ''; showGroupView(false); return;
     }
     if (!user) {
-      acc.innerHTML = `<div class="card intro"><h3>Comparte gastos</h3><p class="muted small">Crea grupos para tu pareja, la casa, la familia o un viaje. Cada uno ve los gastos desde su teléfono y Delta calcula quién le debe a quién.</p><div class="row-btns"><button class="btn primary" data-auth="signup">Crear cuenta</button><button class="btn" data-auth="login">Iniciar sesión</button></div></div>`;
+      acc.innerHTML = `<div class="card intro"><h3>Comparte gastos</h3><p class="muted small">Crea grupos para tu pareja, la casa, la familia o un viaje. Cada uno ve los gastos desde su teléfono y Phinance calcula quién le debe a quién.</p><div class="row-btns"><button class="btn primary" data-auth="signup">Crear cuenta</button><button class="btn" data-auth="login">Iniciar sesión</button></div></div>`;
       list.innerHTML = ''; showGroupView(false); return;
     }
     acc.innerHTML = '';
@@ -1157,7 +1157,7 @@
   });
   async function shareInvite(g) {
     const link = `${location.origin}${location.pathname}?unirse=${g.invite_code}`;
-    const text = `Te invito a "${g.name}" en Delta Finance para compartir gastos.\n\n1. Abre este link: ${link}\n2. Crea tu cuenta o inicia sesión.\n3. Elige tu nombre en la lista.\n\nCódigo: ${g.invite_code}`;
+    const text = `Te invito a "${g.name}" en Phinance para compartir gastos.\n\n1. Abre este link: ${link}\n2. Crea tu cuenta o inicia sesión.\n3. Elige tu nombre en la lista.\n\nCódigo: ${g.invite_code}`;
     try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
     try { await navigator.clipboard.writeText(text); toast('Invitación copiada: pégala en WhatsApp o donde quieras'); } catch (e) { toast(`Código del grupo: ${g.invite_code}`); }
   }
@@ -2370,7 +2370,7 @@
     } catch (err) { toast(errText(err)); }
   });
   $('#del-local').addEventListener('click', () => {
-    if (!confirm('¿Borrar todos los datos de Delta Finance en este teléfono? Si tienes cuenta, tu respaldo en la nube se mantiene.')) return;
+    if (!confirm('¿Borrar todos los datos de Phinance en este teléfono? Si tienes cuenta, tu respaldo en la nube se mantiene.')) return;
     if (!confirm('¿Seguro? Sin cuenta ni respaldo exportado, no se pueden recuperar.')) return;
     try { Object.keys(localStorage).filter((k) => k.startsWith(KEY) || k === 'delta-finance-auth').forEach((k) => localStorage.removeItem(k)); } catch (e) {}
     location.reload();
@@ -2650,21 +2650,21 @@
     const hero = `<div class="ob-hero">${FOLIATION}<img src="icons/icon-192.png" alt=""></div>`;
     let body = '', next = last ? 'Empezar' : 'Continuar';
     if (obCur === 'cuenta') {
-      body = `${hero}<h2>Bienvenido a Delta Finance</h2><p class="ob-p">Tus gastos, claros y sin esfuerzo. Con una cuenta tus datos quedan respaldados y cifrados, los usas en cualquier teléfono y compartes gastos con tu pareja, la casa o un viaje.</p>
+      body = `${hero}<h2>Bienvenido a Phinance</h2><p class="ob-p">Tus gastos, claros y sin esfuerzo. Con una cuenta tus datos quedan respaldados y cifrados, los usas en cualquier teléfono y compartes gastos con tu pareja, la casa o un viaje.</p>
         <div class="ob-opts"><button class="ob-opt" id="ob-signup"><b>Crear cuenta</b><span>Con tu correo; sirve también para Sigma Fit</span></button>
         <button class="ob-opt" id="ob-login"><b>Ya tengo cuenta</b><span>Inicia sesión y recupera tus datos</span></button></div>
         <button class="link" id="ob-skip" style="margin-top:14px">Seguir sin cuenta por ahora</button>`;
       next = null;
     }
-    if (obCur === 'nombre') body = `${user ? '' : hero}<h2>${user ? `¡Listo${S().name || user.name ? ', ' + esc(S().name || user.name) : ''}!` : 'Bienvenido a Delta Finance'}</h2><p class="ob-p">Te haré tres preguntas para armar tu mes. Puedes cambiar todo después en Ajustes.</p>
+    if (obCur === 'nombre') body = `${user ? '' : hero}<h2>${user ? `¡Listo${S().name || user.name ? ', ' + esc(S().name || user.name) : ''}!` : 'Bienvenido a Phinance'}</h2><p class="ob-p">Te haré tres preguntas para armar tu mes. Puedes cambiar todo después en Ajustes.</p>
       <label class="field"><span>¿Cómo te llamas?</span><input id="ob-name" autocomplete="given-name" placeholder="Así te verán en los grupos" value="${esc(S().name || (user && user.name) || '')}"></label>`;
-    if (obCur === 'ingresos') body = `<h2>Tus ingresos</h2><p class="ob-p">El mes de Delta va de un día de pago al siguiente, así sabes cuánto te queda hasta el próximo sueldo.</p>
+    if (obCur === 'ingresos') body = `<h2>Tus ingresos</h2><p class="ob-p">El mes de Phinance va de un día de pago al siguiente, así sabes cuánto te queda hasta el próximo sueldo.</p>
       <label class="field"><span>Sueldo mensual (opcional)</span><input id="ob-salary" inputmode="numeric" placeholder="$0" value="${S().salary ? S().salary.toLocaleString('es-CL') : ''}"></label>
       <label class="field"><span>¿Cuándo te pagan?</span><select id="ob-payday"></select></label>
       <p class="small muted" style="margin:0 2px">Si te pagan el último día hábil del mes, elige esa opción al final de la lista.</p>`;
     if (obCur === 'limite') body = `<h2>¿Cuánto quieres gastar?</h2><p class="ob-p">Te aviso cuando llegues al 80 % y al 100 %. Con el límite del mes calculo uno semanal y uno diario.</p>
       <label class="field"><span>Límite de gasto mensual (opcional)</span><input id="ob-limit" inputmode="numeric" placeholder="Sin límite" value="${S().limits.month ? S().limits.month.toLocaleString('es-CL') : ''}"></label>
-      <div class="ob-tip">Consejo: copia la notificación de una compra y toca el botón de portapapeles arriba a la derecha; Delta reconoce el monto y el comercio.</div>`;
+      <div class="ob-tip">Consejo: copia la notificación de una compra y toca el botón de portapapeles arriba a la derecha; Phinance reconoce el monto y el comercio.</div>`;
     const back = i > 0 ? '<button class="btn" id="ob-back">Atrás</button>' : '';
     $('#ob-body').innerHTML = `${bar}${body}${next ? `<div class="ob-actions">${back}<button class="btn primary" id="ob-next">${next}</button></div>` : ''}`;
     const sel = $('#ob-payday'); if (sel) fillSelect(sel, dayOpts, S().payday);

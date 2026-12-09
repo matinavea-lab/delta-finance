@@ -1,4 +1,4 @@
--- Delta Finance: esquema del servidor (Supabase / Postgres)
+-- Phinance: esquema del servidor (Supabase / Postgres)
 -- Pegar completo en Supabase → SQL Editor → Run. Se puede volver a ejecutar sin perder datos.
 
 -- ---------- Respaldo personal (uno por usuario) ----------

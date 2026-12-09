@@ -1,8 +1,13 @@
 // Novedades de cada actualización. Para agregar una: poner la nueva arriba de la lista, con fecha (id) más reciente.
 (() => {
-  const APP = 'Novedades de Delta Finance';
+  const APP = 'Novedades de Phinance';
   const SEEN = 'delta-news-seen';
   const NEWS = [
+    { id: '2026-12-09c', title: 'Delta Finance ahora se llama Phinance', items: [
+      ['Nuevo nombre, misma app', 'Tus datos, tu cuenta y tu link siguen iguales. Solo cambian el nombre y el ícono, ahora con el clasto φ.'],
+      ['Ícono en tu pantalla de inicio', 'Para ver el nombre y el ícono nuevos, borra el ícono antiguo (no se borran tus datos) y vuelve a agregarlo desde Safari: Compartir → Agregar a Inicio.'],
+      ['Atajo de Apple Pay', 'Si usas el atajo que copia "Delta: $…", sigue funcionando igual.'],
+    ] },
     { id: '2026-12-09b', title: 'Las boletas ahora se leen con IA', action: { label: 'Escanear una boleta', run: 'bill' }, items: [
       ['Lectura mucho más precisa', 'Al escanear, una IA lee la boleta como una persona: separa cada ítem con su precio, la propina, el total y el nombre del local.'],
       ['Cantidades bien divididas', 'Si dice "2 x Schop", quedan dos ítems para asignar a personas distintas.'],
@@ -12,7 +17,7 @@
     { id: '2026-12-09', title: 'Divide la cuenta de una salida en segundos', action: { label: 'Probar ahora', run: 'bill' }, items: [
       ['Botón Boleta', 'Está sobre el + en Inicio y Movimientos.'],
       ['Escanea la boleta', 'Saca una foto y se llenan los ítems, precios, total y propina. Todo queda editable.'],
-      ['Asigna y cobra por WhatsApp', 'Toca quién consumió cada ítem; la propina se reparte sola. Cada uno recibe su cuenta aunque no tenga Delta.'],
+      ['Asigna y cobra por WhatsApp', 'Toca quién consumió cada ítem; la propina se reparte sola. Cada uno recibe su cuenta aunque no tenga Phinance.'],
       ['Te deben', 'En Inicio ves los cobros pendientes y marcas cuando te pagan. Pon tus datos de transferencia en Ajustes → Cobros.'],
     ] },
   ];
@@ -37,7 +42,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const getSeen = () => { try { return localStorage.getItem(SEEN) || ''; } catch (e) { return ''; } };
   const setSeen = (id) => { try { localStorage.setItem(SEEN, id); } catch (e) {} };
-  const fmt = (id) => { const [y, m, d] = id.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-CL', { day: 'numeric', month: 'long' }); };
+  const fmt = (id) => { const [y, m, d] = id.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-CL', { day: 'numeric', month: 'long' }); };
   function open(list, actions, all) {
     if (!document.getElementById('news-css')) { const st = document.createElement('style'); st.id = 'news-css'; st.textContent = CSS; document.head.appendChild(st); }
     let dlg = document.getElementById('news-dlg');

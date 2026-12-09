@@ -1,5 +1,5 @@
-// Delta Finance y Sigma Fit — función de avisos push:
-// gastos compartidos (Delta), comunidad (Sigma) y avisos programados del pomodoro (Phi).
+// Phinance y Sigma Fit — función de avisos push:
+// gastos compartidos (Phinance), comunidad (Sigma) y avisos programados del pomodoro (Deltask).
 // Funciona con la sesión de quien llama (sin clave de administrador): las reglas RLS y la
 // función push_targets() de la base de datos deciden qué puede ver.
 // Secretos necesarios: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:tu-correo).
@@ -19,7 +19,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const fail = (msg: string, status: number) => { console.error(`[notify] ${status} ${msg}`); return json({ error: msg }, status); };
   try {
-    // ---- Avisos programados (pomodoro de Phi): los llama la tarea de cada minuto ----
+    // ---- Avisos programados (pomodoro de Deltask): los llama la tarea de cada minuto ----
     const peek = await req.clone().json().catch(() => ({}));
     if (peek && peek.type === "cron") {
       const key = req.headers.get("apikey") || "";
@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
 
     const payload = await req.json();
 
-    // ---- Leer una boleta con Claude (Delta → Dividir boleta). Secreto: ANTHROPIC_API_KEY ----
+    // ---- Leer una boleta con Claude (Phinance → Dividir boleta). Secreto: ANTHROPIC_API_KEY ----
     if (payload.type === "receipt") {
       const key = (Deno.env.get("ANTHROPIC_API_KEY") || "").trim();
       if (!key) return fail("Falta el secreto ANTHROPIC_API_KEY", 503);
@@ -107,7 +107,7 @@ Reglas:
       return json({ sent });
     }
 
-    // ---- Delta Finance: gastos compartidos ----
+    // ---- Phinance: gastos compartidos ----
     const { expense_id, action } = payload;
     const { data: e, error: ee } = await db.from("group_expenses").select("id, group_id, kind, description, amount, paid_by, split").eq("id", expense_id).maybeSingle();
     if (!e) return fail(`Gasto no encontrado: ${ee?.message || "no eres parte del grupo o no existe"}`, 404);
@@ -128,7 +128,7 @@ Reglas:
       else if (e.kind === "pago") body = share ? `${who} te pagó ${money(e.amount)}` : `${who} registró un pago de ${money(e.amount)}`;
       else body = `${who} ${action === "editado" ? "editó" : "agregó"} "${desc}" por ${money(e.amount)}${share ? ` · tu parte: ${money(share)}` : ""}`;
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } }, JSON.stringify({ title: g?.name || "Delta Finance", body, tag: `${e.id}-${action}`, url: `./?grupo=${e.group_id}` }), { TTL: 86400, urgency: "high" });
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } }, JSON.stringify({ title: g?.name || "Phinance", body, tag: `${e.id}-${action}`, url: `./?grupo=${e.group_id}` }), { TTL: 86400, urgency: "high" });
         sent++;
       } catch (err) {
         const x = err as { statusCode?: number; body?: string; message?: string };
