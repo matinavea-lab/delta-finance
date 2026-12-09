@@ -1,5 +1,5 @@
-// Delta Finance — función de avisos: avisa por push a los demás integrantes de un grupo
-// cuando alguien agrega, edita o borra un gasto compartido.
+// Delta Finance y Sigma Fit — función de avisos push:
+// gastos compartidos (Delta) y comunidad: seguir, me gusta, comentarios y copias (Sigma).
 // Funciona con la sesión de quien llama (sin clave de administrador): las reglas RLS y la
 // función push_targets() de la base de datos deciden qué puede ver.
 // Secretos necesarios: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:tu-correo).
@@ -26,7 +26,32 @@ Deno.serve(async (req) => {
     const user = ud?.user;
     if (!user) return fail(`Sesión no válida: ${ue?.message || "sin usuario"}`, 401);
 
-    const { expense_id, action } = await req.json();
+    const payload = await req.json();
+    webpush.setVapidDetails((Deno.env.get("VAPID_SUBJECT") || "mailto:avisos@example.com").trim(), (Deno.env.get("VAPID_PUBLIC_KEY") || "").trim(), (Deno.env.get("VAPID_PRIVATE_KEY") || "").trim());
+
+    // ---- Sigma Fit: avisos de la comunidad (seguir, me gusta, comentario, copia) ----
+    if (payload.type === "social") {
+      const { target, kind, ref, text } = payload;
+      const { data: subs, error: se } = await db.rpc("social_targets", { target, kind, ref: ref || null });
+      if (se) return fail(`No pude leer los teléfonos: ${se.message}`, 500);
+      if (!subs?.length) return json({ sent: 0 });
+      const { data: who } = await db.from("profiles").select("username").eq("user_id", user.id).maybeSingle();
+      const { data: post } = ref ? await db.from("posts").select("title").eq("id", ref).maybeSingle() : { data: null };
+      const at = who?.username ? `@${who.username}` : "Alguien", t = post?.title ? `«${post.title}»` : "tu rutina";
+      const body = kind === "follow" ? `${at} empezó a seguirte`
+        : kind === "like" ? `A ${at} le gustó tu rutina ${t}`
+        : kind === "comment" ? `${at} comentó ${t}${text ? `: ${String(text).slice(0, 80)}` : ""}`
+        : `${at} copió tu rutina ${t}`;
+      let sent = 0;
+      for (const s of subs) {
+        try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } }, JSON.stringify({ title: "Sigma Fit", body, tag: `${kind}-${ref || user.id}`, url: kind === "follow" ? `./?perfil=${user.id}` : `./?comunidad=1` }), { TTL: 86400 }); sent++; }
+        catch (err) { const x = err as { statusCode?: number }; if (x.statusCode === 404 || x.statusCode === 410) await db.rpc("drop_push", { sid: s.sub_id }); }
+      }
+      return json({ sent });
+    }
+
+    // ---- Delta Finance: gastos compartidos ----
+    const { expense_id, action } = payload;
     const { data: e, error: ee } = await db.from("group_expenses").select("id, group_id, kind, description, amount, paid_by, split").eq("id", expense_id).maybeSingle();
     if (!e) return fail(`Gasto no encontrado: ${ee?.message || "no eres parte del grupo o no existe"}`, 404);
     const { data: g } = await db.from("groups").select("name").eq("id", e.group_id).maybeSingle();
@@ -36,7 +61,6 @@ Deno.serve(async (req) => {
     console.log(`[notify] ${g?.name}: ${subs?.length || 0} teléfono(s) para avisar`);
     if (!subs?.length) return json({ sent: 0, reason: "nadie más del grupo tiene los avisos activados" });
 
-    webpush.setVapidDetails((Deno.env.get("VAPID_SUBJECT") || "mailto:avisos@example.com").trim(), (Deno.env.get("VAPID_PUBLIC_KEY") || "").trim(), (Deno.env.get("VAPID_PRIVATE_KEY") || "").trim());
     const who = me?.name || "Alguien", desc = e.description || "un gasto";
     let sent = 0;
     const errors: string[] = [];

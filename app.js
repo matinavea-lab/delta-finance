@@ -878,7 +878,7 @@
       async notify(expense_id, action) { const { data, error } = await c.functions.invoke(CFG.notifyFunction || 'notify', { body: { expense_id, action } });
         if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch (e) {} throw new Error(m); }
         return data; },
-      async savePush(sub) { chk(await c.from('push_subscriptions').upsert({ user_id: user.id, ...sub }, { onConflict: 'endpoint' })); },
+      async savePush(sub) { chk(await c.from('push_subscriptions').upsert({ user_id: user.id, app: 'delta', ...sub }, { onConflict: 'endpoint' })); },
       async deletePush(endpoint) { await c.from('push_subscriptions').delete().eq('endpoint', endpoint); },
       onAuth(cb) { c.auth.onAuthStateChange((ev, s) => cb(toUser(s && s.user), ev)); },
     };

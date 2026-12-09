@@ -205,6 +205,8 @@ create table if not exists public.push_subscriptions (
   created_at timestamptz not null default now()
 );
 create index if not exists push_subscriptions_user_idx on public.push_subscriptions(user_id);
+-- de qué app es cada teléfono registrado ('delta' o 'sigma'): cada app recibe solo sus avisos
+alter table public.push_subscriptions add column if not exists app text not null default 'delta';
 alter table public.push_subscriptions enable row level security;
 drop policy if exists push_own on public.push_subscriptions;
 create policy push_own on public.push_subscriptions for all using (user_id = auth.uid()) with check (user_id = auth.uid());
@@ -218,7 +220,7 @@ language sql stable security definer set search_path = public as $$
   select s.id, m.id, s.endpoint, s.p256dh, s.auth
   from public.group_expenses e
   join public.group_members m on m.group_id = e.group_id and m.user_id is not null and m.user_id <> auth.uid()
-  join public.push_subscriptions s on s.user_id = m.user_id
+  join public.push_subscriptions s on s.user_id = m.user_id and s.app = 'delta'
   where e.id = eid and public.is_member(e.group_id);
 $$;
 revoke all on function public.push_targets(uuid) from public, anon;
