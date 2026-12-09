@@ -436,3 +436,41 @@ b, strong { font-weight: 600; }
 #splash img { width: 84px; height: 84px; border-radius: 22px; }
 #splash span { font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif; font-weight: 600; font-size: 18px; letter-spacing: .01em; }
 #splash.out { opacity: 0; visibility: hidden; }
+
+/* v12: dividir boleta */
+.fab-bill { position: fixed; right: max(18px, calc(50% - 262px)); bottom: calc(150px + env(safe-area-inset-bottom)); height: 40px; padding: 0 14px 0 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; box-shadow: 0 8px 20px rgba(0,0,0,.28); z-index: 21; }
+.fab-bill svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.fab-bill.hidden { display: none; }
+.bill-scan { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; padding: 14px; margin: 4px 0 6px; border: 1.5px dashed var(--faint); border-radius: 16px; background: none; color: var(--text); font: inherit; }
+.bill-scan svg { width: 30px; height: 30px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.bill-scan span { display: flex; flex-direction: column; gap: 2px; }
+.bill-scan small { color: var(--muted); font-size: 13px; }
+.bill-scan:disabled { opacity: .6; }
+.bill-people i { font-style: normal; opacity: .6; margin-left: 2px; }
+.bill-add { display: flex; gap: 8px; margin-top: 8px; }
+.bill-add input { flex: 1; min-width: 0; border: 0; background: var(--surface-2); border-radius: 14px; padding: 10px 14px; outline: none; font: inherit; color: var(--text); }
+.bill-items { margin: 4px 0; }
+.bill-item { padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.bill-row { display: grid; grid-template-columns: 1fr 96px 34px; gap: 8px; align-items: center; }
+.bill-row input { min-width: 0; border: 0; background: var(--surface-2); border-radius: 12px; padding: 9px 12px; outline: none; font: inherit; font-size: 15px; color: var(--text); }
+.bill-row .bi-price, .bill-row #bl-iprice { text-align: right; font-variant-numeric: tabular-nums; }
+.bi-del, .bi-add { width: 34px; height: 34px; border-radius: 50%; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; }
+.bi-add { background: var(--active); color: var(--on-active); }
+.bill-new { margin: 10px 0 4px; }
+.bill-who { margin-top: 8px; }
+.bill-who button { font-size: 13px; padding: 5px 10px; }
+.bill-who .all { background: none; border: 1px solid var(--line); color: var(--muted); }
+.bill-tipamt { margin-top: 8px; width: 100%; border: 0; background: var(--surface-2); border-radius: 14px; padding: 10px 14px; outline: none; font: inherit; color: var(--text); }
+.bill-sum { margin-top: 14px; }
+.bill-tot { display: flex; justify-content: space-between; padding: 3px 2px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bill-tot.big { color: var(--text); font-size: 18px; border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 8px; }
+.bill-sum .warn { color: var(--danger); margin: 8px 2px 0; }
+.bill-person, .bill-due { display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; align-items: center; padding: 12px 2px; border-top: 1px solid var(--line); }
+.bill-person:first-of-type { margin-top: 10px; }
+.bill-person > div, .bill-due > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bill-person .btn, .bill-due .btn { padding: 8px 14px; font-size: 14px; text-align: center; text-decoration: none; }
+.bill-person .btn.wa { grid-column: 1; }
+.bill-due { grid-template-columns: 1fr auto auto auto; }
+.bill-due:first-child { border-top: 0; }
+.btn.wa { background: #1FA855; color: #fff; }
+.bill-person .btn, .bill-due .btn { display: inline-flex; align-items: center; justify-content: center; line-height: 1.2; }

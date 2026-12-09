@@ -18,7 +18,7 @@
 <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="icons/splash-828x1792.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=20">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -55,6 +55,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
     <div class="sec"><h3>Presupuesto por categoría</h3><button class="link" id="budget-edit">Editar</button></div>
     <div class="card" id="cats"></div>
     <div class="card analysis-card" id="analysis"></div>
+    <div id="bills-home"></div>
     <div class="sec"><h3>Últimos movimientos</h3><button class="link" data-go="list">Ver todo</button></div>
     <div class="card list" id="recent"></div>
   </section>
@@ -147,6 +148,10 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <div class="set-row"><label for="s-lmonth">Mensual</label><input id="s-lmonth" inputmode="numeric" placeholder="Sin límite"></div>
       <div class="set-row"><label>Avisos: al llegar al 80 % y 100 %, y cuando agreguen gastos en tus grupos</label><button class="btn" id="s-notify">Activar avisos</button></div>
     </div>
+    <div class="sec"><h3>Cobros</h3></div>
+    <div class="card">
+      <div class="set-row"><label>Datos para transferirte (van en los mensajes de cobro)</label><button class="btn" id="s-payinfo">Editar</button></div>
+    </div>
     <div class="sec partner-sec hidden"><h3>Pareja (solo en este teléfono)</h3></div>
     <div class="card partner-sec hidden">
       <div class="set-row"><label for="s-partner">Nombre</label><input id="s-partner" placeholder="Opcional" style="text-align:right"></div>
@@ -204,6 +209,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
   </section>
 </main>
 
+<button class="fab-bill" id="fab-bill" aria-label="Dividir una boleta"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21z"/><path d="M9 8h6M9 11.5h6M9 15h3.5"/></svg>Boleta</button>
 <button class="fab" id="fab" aria-label="Agregar movimiento"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
 
 <nav class="tabbar">
@@ -237,6 +243,32 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <button type="button" class="btn danger hidden" id="tx-del">Borrar</button>
       <button type="submit" class="btn primary" value="save" id="tx-save">Guardar</button>
     </div>
+  </form>
+</dialog>
+
+<!-- Dividir boleta -->
+<dialog id="bill-sheet" class="sheet">
+  <div class="sheet-in" id="bill-body"></div>
+</dialog>
+<input type="file" id="bill-file" accept="image/*" hidden>
+
+<!-- Datos para transferencias -->
+<dialog id="payinfo-sheet" class="sheet">
+  <form method="dialog" class="sheet-in" id="payinfo-form">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2>Datos para transferirte</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <p class="small muted">Se agregan al final de cada mensaje de cobro. Quedan guardados en tu teléfono y en tu respaldo cifrado.</p>
+    <label class="field"><span>Nombre</span><input id="pi-name" autocomplete="name"></label>
+    <div class="two">
+      <label class="field"><span>RUT</span><input id="pi-rut" placeholder="12.345.678-9" autocomplete="off"></label>
+      <label class="field"><span>Banco</span><input id="pi-bank" placeholder="Ej. BancoEstado" autocomplete="off"></label>
+    </div>
+    <div class="two">
+      <label class="field"><span>Tipo de cuenta</span><input id="pi-type" placeholder="Ej. Cuenta RUT" autocomplete="off"></label>
+      <label class="field"><span>N° de cuenta</span><input id="pi-num" inputmode="numeric" autocomplete="off"></label>
+    </div>
+    <label class="field"><span>Correo</span><input id="pi-mail" type="email" autocomplete="email"></label>
+    <div class="sheet-actions"><button type="submit" class="btn primary" value="save">Guardar</button></div>
   </form>
 </dialog>
 
@@ -489,7 +521,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
 <script src="config.js?v=19"></script>
 <script src="vendor/supabase.js?v=19" defer></script>
-<script src="app.js?v=19" defer></script>
+<script src="app.js?v=20" defer></script>
 <script>addEventListener('load',function(){setTimeout(function(){var s=document.getElementById('splash');if(s){s.classList.add('out');setTimeout(function(){s.remove()},500)}},300)});</script>
 </body>
 </html>

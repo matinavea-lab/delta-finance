@@ -76,7 +76,7 @@
     alerts: {}, fixedDone: {}, deleted: {},
     groups: [], groupFixedDone: {},
     budgets: {}, budgetHist: {},
-    biz: null, bizs: [], bizTx: [], seenShared: {},
+    biz: null, bizs: [], bizTx: [], seenShared: {}, bills: [], payInfo: {},
     meta: { updatedAt: 0, lastSync: 0 },
   });
   function migrate(p) {
@@ -357,6 +357,7 @@
     $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
     $('#title').textContent = TITLES[t];
     $('#fab').classList.toggle('hidden', t === 'settings' || (t === 'biz' && !B()) || (t === 'shared' && !openGroupId));
+    $('#fab-bill').classList.toggle('hidden', !(t === 'home' || t === 'list'));
     $('#btn-settings').classList.toggle('on', t === 'settings');
     window.scrollTo(0, 0);
     render();
@@ -914,7 +915,7 @@
     const del = { ...remote.deleted, ...local.deleted };
     const out = migrate({ ...older, ...newer });
     out.deleted = del;
-    ['tx', 'fixed', 'settles', 'bizTx', 'bizs'].forEach((k) => { out[k] = mergeById(local[k], remote[k], del); });
+    ['tx', 'fixed', 'settles', 'bizTx', 'bizs', 'bills'].forEach((k) => { out[k] = mergeById(local[k], remote[k], del); });
     ['alerts', 'fixedDone', 'groupFixedDone', 'rules', 'budgetHist'].forEach((k) => { out[k] = { ...(older[k] || {}), ...(newer[k] || {}) }; });
     out.groups = local.groups;
     out.meta = { ...local.meta, updatedAt: Math.max(local.meta.updatedAt || 0, remote.meta.updatedAt || 0), owner: local.meta.owner };
@@ -1983,6 +1984,315 @@
     else if (tab === 'shared' && openGroupId) { e.stopImmediatePropagation(); openGroupExpense(openGroupId); }
   }, true);
 
+  // =====================================================================
+  // ---------- Dividir boleta: escanear, asignar ítems y cobrar por WhatsApp ----------
+  // =====================================================================
+  const DRAFT_KEY = 'delta-bill-draft';
+  const ME = 'yo';
+  let bill = null;
+  const newBill = () => ({ id: uid(), place: '', date: dayKey(), people: [{ id: ME, name: 'Yo' }], items: [], tip: { mode: 'pct', pct: 10, amount: 0 }, printedTotal: 0, mode: 'total' });
+  function loadDraft() { try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if (d && d.items) return d; } catch (e) {} return null; }
+  const saveDraft = () => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(bill)); } catch (e) {} };
+  const dropDraft = () => { try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} };
+
+  // reparto: cada ítem se divide en partes iguales entre quienes lo consumieron; lo no asignado queda para ti
+  function billCalc(b) {
+    const sub = b.items.reduce((s, it) => s + (it.price || 0), 0);
+    const tip = b.tip.mode === 'pct' ? Math.round((sub * (b.tip.pct || 0)) / 100) : Math.round(b.tip.amount || 0);
+    const per = {};
+    b.people.forEach((p) => { per[p.id] = { sub: 0, items: [] }; });
+    b.items.forEach((it) => {
+      const who = (it.who || []).filter((id) => per[id]);
+      const ids = who.length ? who : [ME];
+      const part = (it.price || 0) / ids.length;
+      ids.forEach((id) => { per[id].sub += part; per[id].items.push({ name: it.name || 'Ítem', amount: part, shared: ids.length }); });
+    });
+    const rows = b.people.map((p) => {
+      const s = per[p.id].sub, t = sub ? (tip * s) / sub : 0;
+      return { id: p.id, name: p.name, sub: Math.round(s), tip: Math.round(t), total: Math.round(s + t), items: per[p.id].items };
+    });
+    const unassigned = b.items.filter((it) => !(it.who || []).length).reduce((s, it) => s + (it.price || 0), 0);
+    return { sub, tip, total: sub + tip, rows, unassigned };
+  }
+
+  function payInfoText() {
+    const p = state.payInfo || {};
+    const l = [p.name, p.rut && `RUT ${p.rut}`, [p.bank, p.type].filter(Boolean).join(' · '), p.num && `N° ${p.num}`, p.mail].filter(Boolean);
+    return l.length ? `\n\nDatos para transferir:\n${l.join('\n')}` : '';
+  }
+  function chargeMsg(b, r) {
+    const tipLbl = b.tip.mode === 'pct' ? `Propina (${b.tip.pct}%)` : 'Propina';
+    const lines = r.items.map((i) => `• ${i.name}${i.shared > 1 ? ` (compartido entre ${i.shared})` : ''}: ${money(i.amount)}`);
+    const place = b.place ? ` de ${b.place}` : '';
+    return `Hola ${r.name}! 🧾 Tu parte de la cuenta${place} (${fmtShort(b.date)}):\n${lines.join('\n')}\nSubtotal: ${money(r.sub)}${r.tip ? `\n${tipLbl}: ${money(r.tip)}` : ''}\n*Total: ${money(r.total)}*${payInfoText()}\n\n¡Gracias!`;
+  }
+  const fmtShort = (k) => { const [y, m, d] = String(k).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }); };
+  const waLink = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+
+  function openBill() {
+    const d = loadDraft();
+    bill = d || newBill();
+    renderBill();
+    $('#bill-sheet').showModal();
+  }
+  $('#fab-bill').addEventListener('click', openBill);
+
+  function renderBill() {
+    const b = bill, c = billCalc(b);
+    const chipsFor = (it) => b.people.map((p) => `<button type="button" class="${(it.who || []).includes(p.id) ? 'on' : ''}" data-who="${p.id}">${esc(p.name)}</button>`).join('');
+    $('#bill-body').innerHTML = `<div class="grab"></div>
+      <div class="sheet-head"><h2>Dividir boleta</h2><button class="x" type="button" id="bl-x" aria-label="Cerrar">×</button></div>
+      <div class="two">
+        <label class="field"><span>Lugar</span><input id="bl-place" value="${esc(b.place)}" placeholder="Ej. Pizzería Tiramisú" autocomplete="off"></label>
+        <label class="field"><span>Fecha</span><input type="date" id="bl-date" value="${b.date}"></label>
+      </div>
+      <button type="button" class="bill-scan" id="bl-scan"><svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg><span><b>Escanear boleta</b><small id="bl-scan-st">Saca una foto y se llenan los ítems. Después puedes corregirlos.</small></span></button>
+
+      <div class="field"><span>¿Quiénes estaban?</span>
+        <div class="chips bill-people" id="bl-people">${b.people.map((p) => `<button type="button" data-pid="${p.id}">${esc(p.name)}${p.id === ME ? '' : ' <i aria-label="Quitar">×</i>'}</button>`).join('')}</div>
+        <div class="bill-add"><input id="bl-pname" placeholder="Agregar persona" autocomplete="off" enterkeyhint="done"><button type="button" class="btn" id="bl-padd">Agregar</button></div>
+      </div>
+
+      <div class="sec"><h3>Ítems de la boleta</h3>${b.items.length ? `<span class="small muted">${b.items.length}</span>` : ''}</div>
+      <div class="bill-items" id="bl-items">${b.items.map((it) => `<div class="bill-item" data-iid="${it.id}">
+          <div class="bill-row"><input class="bi-name" value="${esc(it.name)}" placeholder="Ítem" autocomplete="off"><input class="bi-price" inputmode="numeric" value="${it.price ? it.price.toLocaleString('es-CL') : ''}" placeholder="$0"><button type="button" class="bi-del" aria-label="Quitar ítem">×</button></div>
+          ${b.people.length > 1 ? `<div class="chips bill-who">${chipsFor(it)}${b.people.length > 2 ? `<button type="button" class="all" data-all="1">Todos</button>` : ''}</div>` : ''}
+        </div>`).join('') || '<p class="small muted" style="margin:6px 4px">Escanea la boleta o agrega los ítems abajo.</p>'}</div>
+      <div class="bill-row bill-new"><input id="bl-iname" placeholder="Nuevo ítem" autocomplete="off" enterkeyhint="next"><input id="bl-iprice" inputmode="numeric" placeholder="$0" enterkeyhint="done"><button type="button" class="bi-add" id="bl-iadd" aria-label="Agregar ítem">+</button></div>
+
+      <div class="field"><span>Propina</span>
+        <div class="seg" id="bl-tip">${[['0', 'Sin'], ['10', '10 %'], ['15', '15 %'], ['m', 'Monto']].map(([v, l]) => `<button type="button" data-t="${v}" class="${(v === 'm' ? b.tip.mode === 'amount' : b.tip.mode === 'pct' && String(b.tip.pct) === v) ? 'on' : ''}">${l}</button>`).join('')}</div>
+        ${b.tip.mode === 'amount' ? `<input id="bl-tipamt" inputmode="numeric" class="bill-tipamt" value="${b.tip.amount ? b.tip.amount.toLocaleString('es-CL') : ''}" placeholder="$0">` : ''}
+      </div>
+
+      <div id="bl-sum"></div>
+
+      <div class="field"><span>En tus movimientos registrar</span>
+        <div class="seg" id="bl-mode"><button type="button" data-m="total" class="${b.mode === 'total' ? 'on' : ''}">Todo lo que pagué</button><button type="button" data-m="mine" class="${b.mode === 'mine' ? 'on' : ''}">Solo mi parte</button></div>
+        <p class="small muted" style="margin:6px 4px 0" id="bl-mode-h"></p>
+      </div>
+      <div class="sheet-actions"><button type="button" class="btn" id="bl-reset">Empezar de nuevo</button><button type="button" class="btn primary" id="bl-save">Guardar</button></div>`;
+    renderBillSum();
+    bindBill();
+  }
+
+  function renderBillSum() {
+    const b = bill, c = billCalc(b), box = $('#bl-sum'); if (!box) return;
+    const diff = b.printedTotal && Math.abs(b.printedTotal - c.total) > 1 && Math.abs(b.printedTotal - c.sub) > 1;
+    box.innerHTML = `<div class="card bill-sum">
+      <div class="bill-tot"><span>Subtotal</span><b>${money(c.sub)}</b></div>
+      <div class="bill-tot"><span>Propina</span><b>${money(c.tip)}</b></div>
+      <div class="bill-tot big"><span>Total</span><b>${money(c.total)}</b></div>
+      ${diff ? `<p class="small warn">La boleta dice ${money(b.printedTotal)}. Revisa si falta o sobra algún ítem.</p>` : ''}
+      ${c.unassigned && b.people.length > 1 ? `<p class="small muted">${money(c.unassigned)} sin asignar: queda como tuyo.</p>` : ''}
+      ${c.rows.map((r) => `<div class="bill-person">
+        <div><b>${esc(r.name)}</b><span class="small muted">${r.items.length} ${r.items.length === 1 ? 'ítem' : 'ítems'}${r.tip ? ` · propina ${money(r.tip)}` : ''}</span></div>
+        <b class="num">${money(r.total)}</b>
+        ${r.id !== ME && r.total ? `<a class="btn wa" href="${waLink(chargeMsg(b, r))}" target="_blank" rel="noopener" data-wa="${r.id}">WhatsApp</a><button type="button" class="btn" data-copy="${r.id}">Copiar</button>` : ''}
+      </div>`).join('')}
+      ${!state.payInfo || !state.payInfo.name ? `<button type="button" class="link" id="bl-pi">Agrega tus datos de transferencia para incluirlos en el mensaje</button>` : ''}
+    </div>`;
+    const mine = (c.rows.find((r) => r.id === ME) || {}).total || 0;
+    const h = $('#bl-mode-h');
+    if (h) h.textContent = b.mode === 'total' ? `Gasto de ${money(c.total)}. Cuando alguien te pague, lo marcas y entra como devolución.` : `Gasto de ${money(mine)}, tu parte. Lo que te deben queda como cobro pendiente.`;
+    $$('[data-copy]', box).forEach((x) => x.addEventListener('click', async () => {
+      const r = c.rows.find((y) => y.id === x.dataset.copy);
+      try { await navigator.clipboard.writeText(chargeMsg(b, r)); toast(`Mensaje para ${r.name} copiado`); } catch (e) { toast('No se pudo copiar'); }
+    }));
+    const pi = $('#bl-pi', box); if (pi) pi.addEventListener('click', () => openPayInfo());
+  }
+
+  function bindBill() {
+    const body = $('#bill-body'), b = bill;
+    const soft = () => { saveDraft(); renderBillSum(); };
+    $('#bl-x').addEventListener('click', () => $('#bill-sheet').close());
+    $('#bl-place').addEventListener('input', (e) => { b.place = e.target.value; saveDraft(); });
+    $('#bl-date').addEventListener('change', (e) => { b.date = e.target.value || dayKey(); soft(); });
+    // personas
+    const addPerson = () => {
+      const n = $('#bl-pname').value.trim(); if (!n) { $('#bl-pname').focus(); return; }
+      b.people.push({ id: uid(), name: n.slice(0, 30) }); saveDraft(); renderBill(); setTimeout(() => $('#bl-pname').focus(), 30);
+    };
+    $('#bl-padd').addEventListener('click', addPerson);
+    $('#bl-pname').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addPerson(); } });
+    $('#bl-people').addEventListener('click', (e) => {
+      const x = e.target.closest('[data-pid]'); if (!x || x.dataset.pid === ME) return;
+      const p = b.people.find((y) => y.id === x.dataset.pid);
+      if (!confirm(`¿Quitar a ${p.name}? Sus ítems quedan sin asignar.`)) return;
+      b.people = b.people.filter((y) => y !== p); b.items.forEach((it) => { it.who = (it.who || []).filter((id) => id !== p.id); }); saveDraft(); renderBill();
+    });
+    // ítems
+    $$('.bill-item', body).forEach((row) => {
+      const it = b.items.find((y) => y.id === row.dataset.iid);
+      $('.bi-name', row).addEventListener('input', (e) => { it.name = e.target.value; soft(); });
+      moneyInput($('.bi-price', row));
+      $('.bi-price', row).addEventListener('input', (e) => { it.price = pesos(e.target.value); soft(); });
+      $('.bi-del', row).addEventListener('click', () => { b.items = b.items.filter((y) => y !== it); saveDraft(); renderBill(); });
+      const w = $('.bill-who', row);
+      if (w) w.addEventListener('click', (e) => {
+        const x = e.target.closest('button'); if (!x) return;
+        if (x.dataset.all) it.who = (it.who || []).length === b.people.length ? [] : b.people.map((p) => p.id);
+        else { const s = new Set(it.who || []); s.has(x.dataset.who) ? s.delete(x.dataset.who) : s.add(x.dataset.who); it.who = [...s]; }
+        $$('[data-who]', w).forEach((y) => y.classList.toggle('on', it.who.includes(y.dataset.who)));
+        soft();
+      });
+    });
+    moneyInput($('#bl-iprice'));
+    const addItem = () => {
+      const name = $('#bl-iname').value.trim(), price = pesos($('#bl-iprice').value);
+      if (!price) { $('#bl-iprice').focus(); return; }
+      b.items.push({ id: uid(), name: name || 'Ítem', price, who: [] }); saveDraft(); renderBill(); setTimeout(() => $('#bl-iname').focus(), 30);
+    };
+    $('#bl-iadd').addEventListener('click', addItem);
+    $('#bl-iname').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#bl-iprice').focus(); } });
+    $('#bl-iprice').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(); } });
+    // propina
+    $('#bl-tip').addEventListener('click', (e) => {
+      const x = e.target.closest('[data-t]'); if (!x) return;
+      if (x.dataset.t === 'm') b.tip.mode = 'amount'; else { b.tip.mode = 'pct'; b.tip.pct = +x.dataset.t; }
+      saveDraft(); renderBill();
+    });
+    const ta = $('#bl-tipamt'); if (ta) { moneyInput(ta); ta.addEventListener('input', () => { b.tip.amount = pesos(ta.value); soft(); }); }
+    $('#bl-mode').addEventListener('click', (e) => { const x = e.target.closest('[data-m]'); if (!x) return; b.mode = x.dataset.m; $$('#bl-mode button').forEach((y) => y.classList.toggle('on', y === x)); soft(); });
+    $('#bl-scan').addEventListener('click', () => $('#bill-file').click());
+    $('#bl-reset').addEventListener('click', () => { if (b.items.length && !confirm('¿Borrar esta boleta y empezar otra?')) return; dropDraft(); bill = newBill(); renderBill(); });
+    $('#bl-save').addEventListener('click', saveBill);
+  }
+
+  function saveBill() {
+    const b = bill, c = billCalc(b);
+    if (!c.sub) { toast('Agrega al menos un ítem con precio'); return; }
+    const mine = (c.rows.find((r) => r.id === ME) || {}).total || 0;
+    const place = b.place.trim() || 'Salida a comer';
+    let cat = guessCat(place); if (cat === 'other' && state.cats.some((x) => x.id === 'food')) cat = 'food';
+    const amount = b.mode === 'total' ? c.total : mine;
+    const others = c.rows.filter((r) => r.id !== ME && r.total > 0);
+    const snap = snapshot();
+    let tx = null;
+    if (amount > 0) {
+      tx = addTx({ amount, type: 'gasto', merchant: place, cat, date: b.date, note: others.length ? `Boleta dividida entre ${others.length + 1}` + (b.mode === 'total' ? ` · total ${money(c.total)}, tu parte ${money(mine)}` : ` · total ${money(c.total)}`) : '' }, 'boleta');
+    }
+    if (others.length) {
+      state.bills = state.bills || [];
+      state.bills.push(touch({ id: b.id, date: b.date, place, mode: b.mode, total: c.total, tip: b.tip, txId: tx ? tx.id : null,
+        charges: others.map((r) => ({ id: r.id, name: r.name, total: r.total, sub: r.sub, tipAmt: r.tip, items: r.items, paid: false })) }));
+    }
+    save(); dropDraft(); bill = null;
+    $('#bill-sheet').close(); renderAll();
+    toast(others.length ? `Guardado. Te deben ${money(others.reduce((s, r) => s + r.total, 0))}` : `Gasto de ${money(amount)} registrado`, snap);
+  }
+
+  // ---------- leer la boleta desde una foto (en el mismo teléfono, sin enviar la imagen) ----------
+  let ocrP = null;
+  function loadOCR() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (ocrP) return ocrP;
+    ocrP = new Promise((ok, fail) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+      s.onload = () => ok(window.Tesseract); s.onerror = () => { ocrP = null; fail(new Error('No se pudo cargar el lector de boletas. Revisa tu conexión.')); };
+      document.head.appendChild(s);
+    });
+    return ocrP;
+  }
+  // achica, pasa a grises y sube el contraste para que el texto térmico se lea mejor
+  function prepImage(file) {
+    return new Promise((ok, fail) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const k = Math.min(1, 1800 / Math.max(img.width, img.height)), w = Math.round(img.width * k), h = Math.round(img.height * k);
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, w, h);
+        const d = cx.getImageData(0, 0, w, h), p = d.data;
+        for (let i = 0; i < p.length; i += 4) { let g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; g = (g - 128) * 1.6 + 140; g = g < 0 ? 0 : g > 255 ? 255 : g; p[i] = p[i + 1] = p[i + 2] = g; }
+        cx.putImageData(d, 0, 0); URL.revokeObjectURL(url); ok(cv);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('No se pudo abrir la foto')); };
+      img.src = url;
+    });
+  }
+  const SKIP = /\b(sub\s*-?\s*total|total|propina|servicio|tip|iva|neto|exento|efectivo|vuelto|cambio|tarjeta|debito|d[eé]bito|credito|cr[eé]dito|redcompra|transbank|rut|boleta|factura|folio|fecha|hora|mesa|garz[oó]n|mesero|caja|cajero|cliente|descuento|dcto|giro|direcci[oó]n|tel[eé]fono|www|gracias|sii|timbre|pago|cuotas|comensales|personas)\b/i;
+  function parseReceipt(text) {
+    const items = []; let total = 0, tip = 0;
+    const priceRe = /\$?\s*(\d{1,3}(?:[.,]\d{3})+|\d{3,7})(?:[.,]\d{1,2})?\s*$/;
+    String(text).split(/\n+/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).forEach((l) => {
+      const m = l.match(priceRe); if (!m) return;
+      const v = parseInt(m[1].replace(/[.,]/g, ''), 10); if (!v) return;
+      const n = norm(l);
+      if (/propina|servicio|\btip\b/.test(n)) { tip = v; return; }
+      if (/\btotal\b/.test(n) && !/sub\s*-?\s*total/.test(n)) { if (v > total) total = v; return; }
+      if (SKIP.test(l)) return;
+      let name = l.slice(0, m.index).replace(/[|_*~=]+/g, ' ').trim();
+      let qty = 1; const q = name.match(/^(\d{1,2})\s*(?:x|un\.?|und\.?|\*)?\s+(?=\D)/i);
+      if (q) { qty = +q[1]; name = name.slice(q[0].length); }
+      name = name.replace(/\s+\d{3,}(?:[.,]\d{3})*\s*$/, '').replace(/^[^A-Za-zÁÉÍÓÚÑáéíóúñ]+/, '').replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ0-9)%½]+$/, '').trim();
+      if (name.length < 2 || v < 100 || v > 2000000) return;
+      name = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+      if (qty > 1 && qty < 20) for (let i = 0; i < qty; i++) items.push({ name, price: Math.round(v / qty) });
+      else items.push({ name, price: v });
+    });
+    return { items, total, tip };
+  }
+  $('#bill-file').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f || !bill) return;
+    const st = () => $('#bl-scan-st'), set = (t) => { const x = st(); if (x) x.textContent = t; };
+    const btn = $('#bl-scan'); if (btn) btn.disabled = true;
+    try {
+      set('Preparando el lector… (la primera vez tarda un poco)');
+      const T = await loadOCR();
+      const cv = await prepImage(f);
+      set('Leyendo la boleta…');
+      const { data } = await T.recognize(cv, 'spa', { logger: (m) => { if (m.status === 'recognizing text') set(`Leyendo la boleta… ${Math.round((m.progress || 0) * 100)} %`); } });
+      const r = parseReceipt(data.text || '');
+      if (!r.items.length) { set('No encontré ítems. Prueba con más luz y la boleta estirada, o agrégalos a mano.'); return; }
+      bill.items = bill.items.concat(r.items.map((it) => ({ id: uid(), name: it.name, price: it.price, who: [] })));
+      if (r.total) bill.printedTotal = r.total;
+      if (r.tip) bill.tip = { mode: 'amount', pct: bill.tip.pct, amount: r.tip };
+      saveDraft(); renderBill();
+      set(`Encontré ${r.items.length} ${r.items.length === 1 ? 'ítem' : 'ítems'}${r.total ? ` y un total de ${money(r.total)}` : ''}. Revisa nombres y precios.`);
+    } catch (err) { set(err.message || 'No se pudo leer la boleta'); }
+    finally { const x = $('#bl-scan'); if (x) x.disabled = false; }
+  });
+
+  // ---------- cobros pendientes en Inicio ----------
+  function renderBillsHome() {
+    const box = $('#bills-home'); if (!box) return;
+    const pend = [];
+    (state.bills || []).forEach((b) => b.charges.forEach((ch) => { if (!ch.paid) pend.push({ b, ch }); }));
+    if (!pend.length) { box.innerHTML = ''; return; }
+    const sum = pend.reduce((s, x) => s + x.ch.total, 0);
+    box.innerHTML = `<div class="sec"><h3>Te deben</h3><span class="small muted">${money(sum)}</span></div>
+      <div class="card list">${pend.map(({ b, ch }) => `<div class="bill-due">
+        <div><b>${esc(ch.name)}</b><span class="small muted">${esc(b.place)} · ${fmtShort(b.date)}</span></div>
+        <b class="num">${money(ch.total)}</b>
+        <a class="btn wa sm" href="${waLink(chargeMsg({ place: b.place, date: b.date, tip: b.tip }, ch.items ? { name: ch.name, sub: ch.sub, tip: ch.tipAmt, total: ch.total, items: ch.items } : ch))}" target="_blank" rel="noopener">Recordar</a>
+        <button type="button" class="btn sm" data-paid="${b.id}|${ch.id}">Pagó</button>
+      </div>`).join('')}</div>`;
+    $$('[data-paid]', box).forEach((x) => x.addEventListener('click', () => {
+      const [bid, cid] = x.dataset.paid.split('|');
+      const b = state.bills.find((y) => y.id === bid), ch = b && b.charges.find((y) => y.id === cid); if (!ch) return;
+      const snap = snapshot();
+      ch.paid = true; touch(b);
+      if (b.mode === 'total') addTx({ amount: ch.total, type: 'ingreso', merchant: `Devolución de ${ch.name}`, note: b.place, cat: 'inc', date: dayKey() }, 'boleta');
+      if (b.charges.every((y) => y.paid)) { state.bills = state.bills.filter((y) => y !== b); markDeleted(b.id); }
+      save(); renderAll(); toast(`${ch.name} te pagó ${money(ch.total)}`, snap);
+    }));
+  }
+
+  // ---------- datos para transferencias ----------
+  function openPayInfo() {
+    const p = state.payInfo || {};
+    $('#pi-name').value = p.name || S().name || ''; $('#pi-rut').value = p.rut || ''; $('#pi-bank').value = p.bank || '';
+    $('#pi-type').value = p.type || ''; $('#pi-num').value = p.num || ''; $('#pi-mail').value = p.mail || (user && user.email) || '';
+    $('#payinfo-sheet').showModal();
+  }
+  $('#s-payinfo').addEventListener('click', openPayInfo);
+  $('#payinfo-form').addEventListener('submit', (e) => {
+    if (e.submitter?.value !== 'save') return;
+    state.payInfo = { name: $('#pi-name').value.trim(), rut: $('#pi-rut').value.trim(), bank: $('#pi-bank').value.trim(), type: $('#pi-type').value.trim(), num: $('#pi-num').value.trim(), mail: $('#pi-mail').value.trim() };
+    save(); toast('Datos guardados'); if ($('#bill-sheet').open) renderBillSum();
+  });
+
   // ---------- Privacidad: borrar cuenta o datos ----------
   $('#del-account').addEventListener('click', async () => {
     if (!confirm('¿Borrar tu cuenta? Se borran tu cuenta y tu respaldo en la nube. Tus gastos en grupos quedan para que las cuentas de los demás cuadren. Los datos de este teléfono se mantienen.')) return;
@@ -2327,7 +2637,7 @@
     else if (tab === 'biz') renderBiz();
     else renderSettings();
   }
-  function renderAll() { renderHome(); renderList(); renderGroups(); renderBiz(); renderSettings(); }
+  function renderAll() { renderBillsHome(); renderHome(); renderList(); renderGroups(); renderBiz(); renderSettings(); }
 
   // Inicio
   api = makeApi();
