@@ -210,3 +210,26 @@ drop policy if exists push_own on public.push_subscriptions;
 create policy push_own on public.push_subscriptions for all using (user_id = auth.uid()) with check (user_id = auth.uid());
 revoke all on public.push_subscriptions from anon;
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
+
+-- Teléfonos a los que avisar por un gasto: solo si quien pregunta es parte del grupo, y nunca los suyos.
+create or replace function public.push_targets(eid uuid)
+returns table (sub_id uuid, member_id uuid, endpoint text, p256dh text, auth text)
+language sql stable security definer set search_path = public as $$
+  select s.id, m.id, s.endpoint, s.p256dh, s.auth
+  from public.group_expenses e
+  join public.group_members m on m.group_id = e.group_id and m.user_id is not null and m.user_id <> auth.uid()
+  join public.push_subscriptions s on s.user_id = m.user_id
+  where e.id = eid and public.is_member(e.group_id);
+$$;
+revoke all on function public.push_targets(uuid) from public, anon;
+grant execute on function public.push_targets(uuid) to authenticated;
+
+-- Borra un teléfono que Apple/Google ya no reconoce (solo si es de alguien de tus grupos)
+create or replace function public.drop_push(sid uuid)
+returns void language sql security definer set search_path = public as $$
+  delete from public.push_subscriptions s where s.id = sid and exists (
+    select 1 from public.group_members a join public.group_members b on a.group_id = b.group_id
+    where a.user_id = auth.uid() and b.user_id = s.user_id);
+$$;
+revoke all on function public.drop_push(uuid) from public, anon;
+grant execute on function public.drop_push(uuid) to authenticated;

@@ -1,6 +1,7 @@
-// Delta Finance — función "notify": avisa por push a los demás integrantes de un grupo
+// Delta Finance — función de avisos: avisa por push a los demás integrantes de un grupo
 // cuando alguien agrega, edita o borra un gasto compartido.
-// Se despliega en Supabase → Edge Functions con el nombre "notify".
+// Funciona con la sesión de quien llama (sin clave de administrador): las reglas RLS y la
+// función push_targets() de la base de datos deciden qué puede ver.
 // Secretos necesarios: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:tu-correo).
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
@@ -13,51 +14,34 @@ const cors = {
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const money = (n: number) => "$" + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 
-// Clave de administrador: la antigua (service_role) o la nueva (sb_secret_…), según tenga el proyecto
-function adminKey(): string {
-  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (legacy) return legacy;
-  try { const all = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}"); const v = Object.values(all)[0]; if (v) return String(v); } catch (_) { /* sin claves nuevas */ }
-  return "";
-}
-
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const fail = (msg: string, status: number) => { console.error(`[notify] ${status} ${msg}`); return json({ error: msg }, status); };
   try {
-    const url = Deno.env.get("SUPABASE_URL")!;
-    const admin = createClient(url, adminKey(), { auth: { persistSession: false } });
-    // quién llama (su sesión de Delta Finance)
-    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-    if (!token) return fail("Falta la sesión (Authorization)", 401);
-    const { data: ud, error: ue } = await admin.auth.getUser(token);
+    const auth = req.headers.get("Authorization") || "";
+    const apikey = req.headers.get("apikey") || Deno.env.get("SUPABASE_ANON_KEY") || "";
+    if (!auth) return fail("Falta la sesión (Authorization)", 401);
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, apikey, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+    const { data: ud, error: ue } = await db.auth.getUser(auth.replace(/^Bearer\s+/i, ""));
     const user = ud?.user;
     if (!user) return fail(`Sesión no válida: ${ue?.message || "sin usuario"}`, 401);
 
     const { expense_id, action } = await req.json();
-    const { data: e, error: ee } = await admin.from("group_expenses").select("id, group_id, kind, description, amount, paid_by, split, deleted").eq("id", expense_id).maybeSingle();
-    if (!e) return fail(`Gasto no encontrado (${expense_id}): ${ee?.message || "sin fila"}`, 404);
-    const { data: members } = await admin.from("group_members").select("id, name, user_id").eq("group_id", e.group_id);
-    const { data: g } = await admin.from("groups").select("name, created_by").eq("id", e.group_id).single();
-    const me = (members || []).find((m) => m.user_id === user.id);
-    if (!me && g?.created_by !== user.id) return fail("Quien llama no es parte del grupo", 403);
-
-    const others = (members || []).filter((m) => m.user_id && m.user_id !== user.id);
-    console.log(`[notify] grupo ${g?.name}: ${others.length} persona(s) para avisar`);
-    if (!others.length) return json({ sent: 0, reason: "nadie más vinculado al grupo" });
-    const { data: subs, error: se } = await admin.from("push_subscriptions").select("id, user_id, endpoint, p256dh, auth").in("user_id", others.map((m) => m.user_id));
+    const { data: e, error: ee } = await db.from("group_expenses").select("id, group_id, kind, description, amount, paid_by, split").eq("id", expense_id).maybeSingle();
+    if (!e) return fail(`Gasto no encontrado: ${ee?.message || "no eres parte del grupo o no existe"}`, 404);
+    const { data: g } = await db.from("groups").select("name").eq("id", e.group_id).maybeSingle();
+    const { data: me } = await db.from("group_members").select("name").eq("group_id", e.group_id).eq("user_id", user.id).maybeSingle();
+    const { data: subs, error: se } = await db.rpc("push_targets", { eid: e.id });
     if (se) return fail(`No pude leer los teléfonos: ${se.message}`, 500);
-    console.log(`[notify] ${subs?.length || 0} teléfono(s) con avisos activos`);
-    if (!subs?.length) return json({ sent: 0, reason: "sin teléfonos con avisos activos" });
+    console.log(`[notify] ${g?.name}: ${subs?.length || 0} teléfono(s) para avisar`);
+    if (!subs?.length) return json({ sent: 0, reason: "nadie más del grupo tiene los avisos activados" });
 
-    webpush.setVapidDetails((Deno.env.get("VAPID_SUBJECT") || "mailto:avisos@example.com").trim(), Deno.env.get("VAPID_PUBLIC_KEY")!.trim(), Deno.env.get("VAPID_PRIVATE_KEY")!.trim());
-    const who = me?.name || "Alguien";
-    const desc = e.description || "un gasto";
+    webpush.setVapidDetails((Deno.env.get("VAPID_SUBJECT") || "mailto:avisos@example.com").trim(), (Deno.env.get("VAPID_PUBLIC_KEY") || "").trim(), (Deno.env.get("VAPID_PRIVATE_KEY") || "").trim());
+    const who = me?.name || "Alguien", desc = e.description || "un gasto";
     let sent = 0;
     const errors: string[] = [];
     for (const s of subs) {
-      const target = others.find((m) => m.user_id === s.user_id);
-      const share = target && e.split ? Number(e.split[target.id] || 0) : 0;
+      const share = e.split ? Number(e.split[s.member_id] || 0) : 0;
       let body: string;
       if (action === "borrado") body = `${who} borró "${desc}" (${money(e.amount)})`;
       else if (e.kind === "pago") body = share ? `${who} te pagó ${money(e.amount)}` : `${who} registró un pago de ${money(e.amount)}`;
@@ -67,12 +51,11 @@ Deno.serve(async (req) => {
         sent++;
       } catch (err) {
         const x = err as { statusCode?: number; body?: string; message?: string };
-        errors.push(`${x.statusCode || ""} ${x.body || x.message || err}`);
+        errors.push(`${x.statusCode || ""} ${x.body || x.message || err}`.trim());
         console.error(`[notify] envío falló: ${x.statusCode} ${x.body || x.message}`);
-        if (x.statusCode === 404 || x.statusCode === 410) await admin.from("push_subscriptions").delete().eq("id", s.id); // teléfono que ya no existe
+        if (x.statusCode === 404 || x.statusCode === 410) await db.rpc("drop_push", { sid: s.sub_id });
       }
     }
-    console.log(`[notify] enviados ${sent}/${subs.length}`);
     return json({ sent, errors });
   } catch (err) {
     return fail(String(err), 500);
