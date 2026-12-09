@@ -1,5 +1,5 @@
 // Delta Finance y Sigma Fit — función de avisos push:
-// gastos compartidos (Delta) y comunidad: seguir, me gusta, comentarios y copias (Sigma).
+// gastos compartidos (Delta), comunidad (Sigma) y avisos programados del pomodoro (Phi).
 // Funciona con la sesión de quien llama (sin clave de administrador): las reglas RLS y la
 // función push_targets() de la base de datos deciden qué puede ver.
 // Secretos necesarios: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:tu-correo).
@@ -18,6 +18,23 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const fail = (msg: string, status: number) => { console.error(`[notify] ${status} ${msg}`); return json({ error: msg }, status); };
   try {
+    // ---- Avisos programados (pomodoro de Phi): los llama la tarea de cada minuto ----
+    const peek = await req.clone().json().catch(() => ({}));
+    if (peek && peek.type === "cron") {
+      const key = req.headers.get("apikey") || "";
+      const db0 = createClient(Deno.env.get("SUPABASE_URL")!, key, { auth: { persistSession: false } });
+      const { data: due, error: de } = await db0.rpc("due_pushes", { secret: peek.secret });
+      if (de) return fail(`Avisos programados: ${de.message}`, 401);
+      if (!due?.length) return json({ sent: 0 });
+      webpush.setVapidDetails((Deno.env.get("VAPID_SUBJECT") || "mailto:avisos@example.com").trim(), (Deno.env.get("VAPID_PUBLIC_KEY") || "").trim(), (Deno.env.get("VAPID_PRIVATE_KEY") || "").trim());
+      let sent = 0;
+      for (const d of due) {
+        try { await webpush.sendNotification({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth_key } }, JSON.stringify({ title: d.title, body: d.body, tag: d.tag, url: "./" }), { TTL: 600, urgency: "high" }); sent++; }
+        catch (_) { /* teléfono no disponible */ }
+      }
+      return json({ sent });
+    }
+
     const auth = req.headers.get("Authorization") || "";
     const apikey = req.headers.get("apikey") || Deno.env.get("SUPABASE_ANON_KEY") || "";
     if (!auth) return fail("Falta la sesión (Authorization)", 401);
