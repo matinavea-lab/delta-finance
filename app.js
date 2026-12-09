@@ -1515,6 +1515,23 @@
   }
   function runGroupFixed() { if (user) ensureFixed(); }
 
+  // "¿Quisiste decir …@gmail.com?" para errores comunes al escribir el correo
+  const MAIL_DOMAINS = ['gmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com', 'icloud.com', 'live.com', 'me.com', 'msn.com', 'hotmail.es', 'yahoo.es', 'outlook.es', 'gmail.cl', 'udec.cl', 'ucn.cl', 'uchile.cl', 'uc.cl', 'usach.cl', 'unab.cl', 'protonmail.com', 'proton.me'];
+  function lev(a, b) {
+    const m = Array.from({ length: a.length + 1 }, (_, i) => [i].concat(Array(b.length).fill(0)));
+    for (let j = 1; j <= b.length; j++) m[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) m[i][j] = Math.min(m[i - 1][j] + 1, m[i][j - 1] + 1, m[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return m[a.length][b.length];
+  }
+  function emailTypo(email) {
+    const e = String(email || '').trim().toLowerCase(), at = e.lastIndexOf('@');
+    if (at < 1) return '';
+    const dom = e.slice(at + 1);
+    if (!dom || MAIL_DOMAINS.includes(dom)) return '';
+    let best = '', bd = 3;
+    MAIL_DOMAINS.forEach((d) => { const x = lev(dom, d); if (x < bd) { bd = x; best = d; } });
+    return best && bd <= 2 ? `${e.slice(0, at)}@${best}` : '';
+  }
   // ---------- Cuenta ----------
   let authMode = 'signup';
   function openAuth(mode = 'signup', msg = '') {
@@ -1551,16 +1568,18 @@
   $('#auth-form').addEventListener('submit', async (e) => {
     if (e.submitter && e.submitter.value !== 'save') return;
     e.preventDefault();
-    const email = $('#auth-email').value.trim(), pass = $('#auth-pass').value, name = $('#auth-name').value.trim();
+    let email = $('#auth-email').value.trim(); const pass = $('#auth-pass').value, name = $('#auth-name').value.trim();
     const msg = $('#auth-msg'); msg.style.color = 'var(--danger)';
     if (!email || !pass) { msg.textContent = 'Escribe tu correo y contraseña'; return; }
     if (authMode === 'signup' && !name) { msg.textContent = 'Escribe tu nombre'; $('#auth-name').focus(); return; }
     $('#auth-go').disabled = true;
     try {
       if (authMode === 'signup') {
+        const sug = emailTypo(email);
+        if (sug && confirm(`¿Quisiste escribir ${sug}?\n\nAceptar: usar ${sug}\nCancelar: dejar ${email}`)) { email = sug; $('#auth-email').value = sug; }
         const r = await api.signUp(email, pass, name);
         S().name = name; save();
-        if (r.needsConfirm) { msg.style.color = 'var(--muted)'; msg.textContent = 'Te enviamos un correo para confirmar tu cuenta. Confírmalo y vuelve aquí para entrar.'; authMode = 'login'; renderAuthMode(); return; }
+        if (r.needsConfirm) { msg.style.color = 'var(--muted)'; msg.textContent = `Te enviamos un correo a ${email} para confirmar tu cuenta. Confírmalo y vuelve aquí para entrar. Si el correo está mal escrito, crea la cuenta de nuevo con el correcto.`; authMode = 'login'; renderAuthMode(); return; }
         $('#auth-sheet').close(); $('#auth-pass').value = ''; $('#auth-pass').type = 'password';
         toast(`¡Listo, ${name}! Tu cuenta quedó creada`);
         await afterLogin(r.user, pass);
