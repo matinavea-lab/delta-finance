@@ -1463,14 +1463,10 @@
     try { await api.saveExpense({ ...gx.e, deleted: true }); pushNotify(gx.e.id, 'borrado'); $('#gx-sheet').close(); await refreshGroups(); toast('Borrado del grupo'); } catch (err) { $('#gx-msg').textContent = errText(err); }
   });
   // ---------- Avisos de gastos compartidos ----------
-  // muestra brevemente si el aviso salió (sirve para revisar que los avisos funcionen)
+  // avisa a los demás del grupo (en silencio; si falla, queda en la consola)
   function pushNotify(id, action) {
     if (!(api && api.notify && user)) return;
-    api.notify(id, action).then((r) => {
-      if (!r) return;
-      if (r.sent > 0) setTimeout(() => toast(`Aviso enviado a ${r.sent} teléfono${r.sent > 1 ? 's' : ''}`), 2600);
-      else setTimeout(() => toast(`Aviso no enviado: ${r.reason || (r.errors || []).join(' · ') || 'sin detalle'}`), 2600);
-    }).catch((e) => setTimeout(() => toast(`Aviso no enviado: ${e.message}`), 2600));
+    api.notify(id, action).catch((e) => console.warn('Aviso no enviado:', e.message));
   }
   const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const urlB64 = (b) => { const p = '='.repeat((4 - (b.length % 4)) % 4); const r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
