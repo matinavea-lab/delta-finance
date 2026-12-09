@@ -53,12 +53,13 @@ Deno.serve(async (req) => {
       if (se) return fail(`No pude leer los teléfonos: ${se.message}`, 500);
       if (!subs?.length) return json({ sent: 0 });
       const { data: who } = await db.from("profiles").select("username").eq("user_id", user.id).maybeSingle();
-      const { data: post } = ref ? await db.from("posts").select("title").eq("id", ref).maybeSingle() : { data: null };
-      const at = who?.username ? `@${who.username}` : "Alguien", t = post?.title ? `«${post.title}»` : "tu rutina";
+      const { data: post } = ref ? await db.from("posts").select("title, routine").eq("id", ref).maybeSingle() : { data: null };
+      const rec = post?.routine?.kind === "receta", noun = rec ? "receta" : "rutina";
+      const at = who?.username ? `@${who.username}` : "Alguien", t = post?.title ? `«${post.title}»` : `tu ${noun}`;
       const body = kind === "follow" ? `${at} empezó a seguirte`
-        : kind === "like" ? `A ${at} le gustó tu rutina ${t}`
+        : kind === "like" ? `A ${at} le gustó tu ${noun} ${t}`
         : kind === "comment" ? `${at} comentó ${t}${text ? `: ${String(text).slice(0, 80)}` : ""}`
-        : `${at} copió tu rutina ${t}`;
+        : rec ? `${at} guardó tu receta ${t}` : `${at} copió tu rutina ${t}`;
       let sent = 0;
       for (const s of subs) {
         try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } }, JSON.stringify({ title: "Sigma Fit", body, tag: `${kind}-${ref || user.id}`, url: kind === "follow" ? `./?perfil=${user.id}` : `./?comunidad=1` }), { TTL: 86400 }); sent++; }
