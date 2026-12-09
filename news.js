@@ -3,6 +3,12 @@
   const APP = 'Novedades de Delta Finance';
   const SEEN = 'delta-news-seen';
   const NEWS = [
+    { id: '2026-12-09b', title: 'Las boletas ahora se leen con IA', action: { label: 'Escanear una boleta', run: 'bill' }, items: [
+      ['Lectura mucho más precisa', 'Al escanear, una IA lee la boleta como una persona: separa cada ítem con su precio, la propina, el total y el nombre del local.'],
+      ['Cantidades bien divididas', 'Si dice "2 x Schop", quedan dos ítems para asignar a personas distintas.'],
+      ['Necesita tu cuenta', 'Funciona con la sesión iniciada. Sin cuenta o sin internet se usa el lector del teléfono, que también mejoró.'],
+      ['Siempre editable', 'Revisa nombres y precios antes de cobrar; si algo no cuadra con el total impreso, te avisa.'],
+    ] },
     { id: '2026-12-09', title: 'Divide la cuenta de una salida en segundos', action: { label: 'Probar ahora', run: 'bill' }, items: [
       ['Botón Boleta', 'Está sobre el + en Inicio y Movimientos.'],
       ['Escanea la boleta', 'Saca una foto y se llenan los ítems, precios, total y propina. Todo queda editable.'],
