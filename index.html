@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -274,27 +274,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
   </form>
 </dialog>
 
-<div id="onboard" class="ob hidden">
-  <div class="ob-card hidden" id="ob-account">
-    <img src="icons/icon-192.png" alt="">
-    <h2>Bienvenido a Delta Finance</h2>
-    <p>Tus gastos, claros y sin esfuerzo. Con una cuenta tus datos quedan respaldados y cifrados, los usas en cualquier teléfono y puedes compartir gastos con otras personas.</p>
-    <button class="btn primary wide" id="ob-signup">Crear cuenta</button>
-    <button class="btn wide" id="ob-login" style="margin-top:8px">Ya tengo cuenta</button>
-    <button class="link" id="ob-skip" style="display:block;margin:18px auto 0">Continuar sin cuenta</button>
-    <p class="small muted" style="text-align:center;margin-top:8px">Sin cuenta, tus datos quedan solo en este teléfono. Puedes crearla después en Ajustes.</p>
-  </div>
-  <div class="ob-card" id="ob-setup">
-    <img src="icons/icon-192.png" alt="">
-    <h2 id="ob-setup-h">Tus datos para partir</h2>
-    <p>Puedes cambiarlos cuando quieras en Ajustes.</p>
-    <label class="field"><span>Tu nombre</span><input id="ob-name" autocomplete="given-name" placeholder="Así te verán en los grupos"></label>
-    <label class="field"><span>Sueldo mensual (opcional)</span><input id="ob-salary" inputmode="numeric" placeholder="$0"></label>
-    <label class="field"><span>Día de pago</span><select id="ob-payday"></select></label>
-    <label class="field"><span>Límite de gasto mensual (opcional)</span><input id="ob-limit" inputmode="numeric" placeholder="Sin límite"></label>
-    <button class="btn primary wide" id="ob-go" style="margin-top:10px">Empezar</button>
-  </div>
-</div>
+<div id="onboard" class="ob hidden"><div class="ob-wrap" id="ob-body"></div></div>
 
 <!-- Presupuestos -->
 <dialog id="budget-sheet" class="sheet">
@@ -495,8 +475,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
 <div id="toast" class="toast" role="status"><span id="toast-msg"></span><button id="toast-undo" class="hidden">Deshacer</button></div>
 
-<script src="config.js?v=15"></script>
-<script src="vendor/supabase.js?v=15" defer></script>
-<script src="app.js?v=15" defer></script>
+<script src="config.js?v=16"></script>
+<script src="vendor/supabase.js?v=16" defer></script>
+<script src="app.js?v=16" defer></script>
 </body>
 </html>

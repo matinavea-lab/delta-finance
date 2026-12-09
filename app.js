@@ -2251,42 +2251,64 @@
 
   // ---------- Bienvenida ----------
   // Bienvenida: primero la cuenta (o seguir sin cuenta), después sueldo y límites
-  let obInited = false;
-  function openOnboarding() {
-    if (!obInited) { moneyInput($('#ob-salary')); moneyInput($('#ob-limit')); obInited = true; }
-    $('#onboard').classList.remove('hidden');
-    obStep(api && !user ? 'account' : 'setup');
-  }
-  function obStep(step) {
-    $('#ob-account').classList.toggle('hidden', step !== 'account');
-    $('#ob-setup').classList.toggle('hidden', step !== 'setup');
-    if (step === 'setup') {
-      fillSelect($('#ob-payday'), dayOpts, S().payday);
-      $('#ob-name').value = S().name || (user && user.name) || '';
-      $('#ob-setup-h').textContent = user ? `¡Listo${S().name ? ', ' + S().name : ''}! Ahora tus datos` : 'Tus datos para partir';
+  // Bienvenida por pasos (mismo estilo que Sigma Fit): cuenta → nombre → ingresos → límite
+  const FOLIATION = `<svg class="ob-fol" viewBox="0 0 400 130" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1"><path d="M0 22 C80 14 140 44 200 36 S320 8 400 20"/><path d="M0 46 C70 38 150 68 210 60 S330 30 400 44"/><path d="M0 70 C90 62 140 94 200 86 S310 56 400 68"/><path d="M0 94 C60 88 160 114 220 104 S340 80 400 92"/><path d="M0 118 C80 112 150 130 210 126 S320 104 400 114"/></g></svg>`;
+  let obCur = null, obSkip = false, obInited = false;
+  const obList = () => (api && !user && !obSkip ? ['cuenta'] : []).concat(['nombre', 'ingresos', 'limite']);
+  function openOnboarding() { $('#onboard').classList.remove('hidden'); obCur = obList()[0]; renderOb(); }
+  function obGo(d) { const l = obList(); const i = Math.max(0, l.indexOf(obCur)); obCur = l[Math.min(l.length - 1, Math.max(0, i + d))]; renderOb(); window.scrollTo(0, 0); $('#onboard').scrollTop = 0; }
+  function renderOb() {
+    const l = obList();
+    if (!l.includes(obCur)) obCur = l[0];
+    const i = l.indexOf(obCur), last = i === l.length - 1;
+    const bar = `<div class="ob-steps">${l.map((_, k) => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div>`;
+    const hero = `<div class="ob-hero">${FOLIATION}<img src="icons/icon-192.png" alt=""></div>`;
+    let body = '', next = last ? 'Empezar' : 'Continuar';
+    if (obCur === 'cuenta') {
+      body = `${hero}<h2>Bienvenido a Delta Finance</h2><p class="ob-p">Tus gastos, claros y sin esfuerzo. Con una cuenta tus datos quedan respaldados y cifrados, los usas en cualquier teléfono y compartes gastos con tu pareja, la casa o un viaje.</p>
+        <div class="ob-opts"><button class="ob-opt" id="ob-signup"><b>Crear cuenta</b><span>Con tu correo; sirve también para Sigma Fit</span></button>
+        <button class="ob-opt" id="ob-login"><b>Ya tengo cuenta</b><span>Inicia sesión y recupera tus datos</span></button></div>
+        <button class="link" id="ob-skip" style="margin-top:14px">Seguir sin cuenta por ahora</button>`;
+      next = null;
     }
-    window.scrollTo(0, 0);
+    if (obCur === 'nombre') body = `${user ? '' : hero}<h2>${user ? `¡Listo${S().name || user.name ? ', ' + esc(S().name || user.name) : ''}!` : 'Bienvenido a Delta Finance'}</h2><p class="ob-p">Te haré tres preguntas para armar tu mes. Puedes cambiar todo después en Ajustes.</p>
+      <label class="field"><span>¿Cómo te llamas?</span><input id="ob-name" autocomplete="given-name" placeholder="Así te verán en los grupos" value="${esc(S().name || (user && user.name) || '')}"></label>`;
+    if (obCur === 'ingresos') body = `<h2>Tus ingresos</h2><p class="ob-p">El mes de Delta va de un día de pago al siguiente, así sabes cuánto te queda hasta el próximo sueldo.</p>
+      <label class="field"><span>Sueldo mensual (opcional)</span><input id="ob-salary" inputmode="numeric" placeholder="$0" value="${S().salary ? S().salary.toLocaleString('es-CL') : ''}"></label>
+      <label class="field"><span>¿Cuándo te pagan?</span><select id="ob-payday"></select></label>
+      <p class="small muted" style="margin:0 2px">Si te pagan el último día hábil del mes, elige esa opción al final de la lista.</p>`;
+    if (obCur === 'limite') body = `<h2>¿Cuánto quieres gastar?</h2><p class="ob-p">Te aviso cuando llegues al 80 % y al 100 %. Con el límite del mes calculo uno semanal y uno diario.</p>
+      <label class="field"><span>Límite de gasto mensual (opcional)</span><input id="ob-limit" inputmode="numeric" placeholder="Sin límite" value="${S().limits.month ? S().limits.month.toLocaleString('es-CL') : ''}"></label>
+      <div class="ob-tip">Consejo: copia la notificación de una compra y toca el botón de portapapeles arriba a la derecha; Delta reconoce el monto y el comercio.</div>`;
+    const back = i > 0 ? '<button class="btn" id="ob-back">Atrás</button>' : '';
+    $('#ob-body').innerHTML = `${bar}${body}${next ? `<div class="ob-actions">${back}<button class="btn primary" id="ob-next">${next}</button></div>` : ''}`;
+    const sel = $('#ob-payday'); if (sel) fillSelect(sel, dayOpts, S().payday);
+    ['#ob-salary', '#ob-limit'].forEach((q) => { const el = $(q); if (el) moneyInput(el); });
+    const su = $('#ob-signup'); if (su) su.addEventListener('click', () => openAuth('signup'));
+    const li = $('#ob-login'); if (li) li.addEventListener('click', () => openAuth('login'));
+    const sk = $('#ob-skip'); if (sk) sk.addEventListener('click', () => { obSkip = true; obCur = 'nombre'; renderOb(); });
+    const bk = $('#ob-back'); if (bk) bk.addEventListener('click', () => obGo(-1));
+    const nx = $('#ob-next');
+    if (nx) nx.addEventListener('click', () => {
+      if (obCur === 'nombre') S().name = $('#ob-name').value.trim();
+      if (obCur === 'ingresos') { S().salary = pesos($('#ob-salary').value); S().payday = +$('#ob-payday').value; }
+      if (obCur === 'limite') {
+        const lim = pesos($('#ob-limit').value);
+        if (lim) { S().limits.month = lim; S().limits.week = Math.round(lim / 4.3 / 1000) * 1000; S().limits.day = Math.round(lim / 30 / 500) * 500; }
+        S().onboarded = true; save();
+        $('#onboard').classList.add('hidden'); renderAll();
+        toast(lim ? 'Límites listos: puedes ajustarlos en Ajustes' : `¡Listo${S().name ? ', ' + S().name : ''}! Registra tu primer gasto con el +`);
+        return;
+      }
+      save(); obGo(1);
+    });
   }
   // después de entrar: si la cuenta ya tenía datos, no se repite la bienvenida
   function obAfterAuth() {
     if ($('#onboard').classList.contains('hidden')) return;
     if (S().onboarded) { $('#onboard').classList.add('hidden'); renderAll(); toast(`Hola de nuevo${S().name ? ', ' + S().name : ''}: tus datos están aquí`); }
-    else obStep('setup');
+    else { obCur = 'nombre'; renderOb(); }
   }
-  $('#ob-signup').addEventListener('click', () => openAuth('signup'));
-  $('#ob-login').addEventListener('click', () => openAuth('login'));
-  $('#ob-skip').addEventListener('click', () => obStep('setup'));
-  $('#ob-go').addEventListener('click', () => {
-    S().name = $('#ob-name').value.trim();
-    S().salary = pesos($('#ob-salary').value);
-    S().payday = +$('#ob-payday').value;
-    const lim = pesos($('#ob-limit').value);
-    if (lim) { S().limits.month = lim; S().limits.week = Math.round(lim / 4.3 / 1000) * 1000; S().limits.day = Math.round(lim / 30 / 500) * 500; }
-    S().onboarded = true; save();
-    $('#onboard').classList.add('hidden');
-    renderAll();
-    if (lim) toast('Límites listos: puedes ajustarlos en Ajustes');
-  });
 
   // ---------- Render ----------
   function render() {

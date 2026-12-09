@@ -389,3 +389,22 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .new-badge { font-style: normal; font-size: 11px; font-weight: 700; background: var(--danger); color: #1b1b1b; padding: 2px 7px; border-radius: 8px; margin-left: 6px; vertical-align: middle; }
 #paste-sheet .sheet-actions { flex-wrap: wrap; }
 #paste-sheet #paste-clip { flex: 1 1 100%; }
+
+/* v11: bienvenida por pasos (como Sigma Fit) */
+.ob { display: block; padding: 0; }
+.ob-wrap { max-width: 480px; margin: 0 auto; padding: calc(22px + env(safe-area-inset-top)) 22px calc(28px + env(safe-area-inset-bottom)); }
+.ob-steps { display: flex; gap: 6px; margin-bottom: 18px; }
+.ob-steps i { flex: 1; height: 3px; border-radius: 3px; background: var(--surface-3); }
+.ob-steps i.on { background: var(--active); }
+.ob-hero { position: relative; height: 120px; margin: -4px -22px 8px; display: flex; align-items: flex-end; padding: 0 22px; color: var(--accent); }
+.ob-hero .ob-fol { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .28; }
+.ob-hero img { position: relative; width: 64px; height: 64px; border-radius: 18px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.ob-wrap h2 { font-size: 27px; letter-spacing: -0.02em; margin: 14px 0 6px; }
+.ob-p { color: var(--muted); margin: 0 0 16px; line-height: 1.5; }
+.ob-opts { display: grid; gap: 8px; margin-top: 18px; }
+.ob-opt { display: block; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 16px; padding: 14px 16px; font: inherit; }
+.ob-opt b { display: block; font-size: 16px; }
+.ob-opt span { font-size: 13px; color: var(--muted); }
+.ob-actions { display: flex; gap: 8px; margin-top: 22px; }
+.ob-actions .btn { flex: 1; }
+.ob-tip { background: var(--accent-soft); border-radius: 14px; padding: 12px 14px; font-size: 13.5px; color: var(--muted); margin-top: 14px; line-height: 1.45; }

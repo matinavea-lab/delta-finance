@@ -1,0 +1,20 @@
+Copyright (c) 2026 Matías Navea. Todos los derechos reservados.
+
+Este repositorio es público solo para que la app funcione en GitHub Pages y para
+que cualquiera pueda revisar cómo trata sus datos. Que el código sea visible NO
+otorga permiso para copiarlo, modificarlo, distribuirlo, publicarlo, sublicenciarlo
+ni usarlo en otros productos, total o parcialmente, sin autorización escrita del autor.
+
+Se permite usar las apps publicadas en matinavea-lab.github.io para uso personal.
+
+Componentes de terceros incluidos mantienen sus propias licencias (por ejemplo,
+supabase-js con licencia MIT en vendor/, y las imágenes de ejercicios de wger.de
+con licencia CC BY-SA, que se muestran con su crédito).
+
+Contacto para permisos: a través de github.com/matinavea-lab
+
+---
+
+Copyright (c) 2026 Matías Navea. All rights reserved.
+Public visibility of this source code does not grant any license to copy, modify,
+distribute or reuse it. Third-party components keep their own licenses.
