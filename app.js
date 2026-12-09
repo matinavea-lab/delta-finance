@@ -875,7 +875,9 @@
       async leaveGroup(gid) { chk(await c.rpc('leave_group', { gid })); },
       async deleteAccount() { chk(await c.rpc('delete_account')); await c.auth.signOut(); },
       async saveExpense(e) { chk(await c.from('group_expenses').upsert({ ...e, updated_at: new Date().toISOString() })); },
-      async notify(expense_id, action) { const { error } = await c.functions.invoke(CFG.notifyFunction || 'notify', { body: { expense_id, action } }); if (error) throw error; },
+      async notify(expense_id, action) { const { data, error } = await c.functions.invoke(CFG.notifyFunction || 'notify', { body: { expense_id, action } });
+        if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch (e) {} throw new Error(m); }
+        return data; },
       async savePush(sub) { chk(await c.from('push_subscriptions').upsert({ user_id: user.id, ...sub }, { onConflict: 'endpoint' })); },
       async deletePush(endpoint) { await c.from('push_subscriptions').delete().eq('endpoint', endpoint); },
       onAuth(cb) { c.auth.onAuthStateChange((ev, s) => cb(toUser(s && s.user), ev)); },
@@ -1461,7 +1463,15 @@
     try { await api.saveExpense({ ...gx.e, deleted: true }); pushNotify(gx.e.id, 'borrado'); $('#gx-sheet').close(); await refreshGroups(); toast('Borrado del grupo'); } catch (err) { $('#gx-msg').textContent = errText(err); }
   });
   // ---------- Avisos de gastos compartidos ----------
-  function pushNotify(id, action) { if (api && api.notify && user) api.notify(id, action).catch(() => {}); }
+  // muestra brevemente si el aviso salió (sirve para revisar que los avisos funcionen)
+  function pushNotify(id, action) {
+    if (!(api && api.notify && user)) return;
+    api.notify(id, action).then((r) => {
+      if (!r) return;
+      if (r.sent > 0) setTimeout(() => toast(`Aviso enviado a ${r.sent} teléfono${r.sent > 1 ? 's' : ''}`), 2600);
+      else setTimeout(() => toast(`Aviso no enviado: ${r.reason || (r.errors || []).join(' · ') || 'sin detalle'}`), 2600);
+    }).catch((e) => setTimeout(() => toast(`Aviso no enviado: ${e.message}`), 2600));
+  }
   const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const urlB64 = (b) => { const p = '='.repeat((4 - (b.length % 4)) % 4); const r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
   async function enablePush(quiet) {
