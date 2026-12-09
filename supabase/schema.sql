@@ -213,7 +213,7 @@ grant select, insert, update, delete on public.push_subscriptions to authenticat
 
 -- Teléfonos a los que avisar por un gasto: solo si quien pregunta es parte del grupo, y nunca los suyos.
 create or replace function public.push_targets(eid uuid)
-returns table (sub_id uuid, member_id uuid, endpoint text, p256dh text, auth text)
+returns table (sub_id uuid, member_id uuid, endpoint text, p256dh text, auth_key text)
 language sql stable security definer set search_path = public as $$
   select s.id, m.id, s.endpoint, s.p256dh, s.auth
   from public.group_expenses e

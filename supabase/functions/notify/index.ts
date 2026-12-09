@@ -47,7 +47,7 @@ Deno.serve(async (req) => {
       else if (e.kind === "pago") body = share ? `${who} te pagó ${money(e.amount)}` : `${who} registró un pago de ${money(e.amount)}`;
       else body = `${who} ${action === "editado" ? "editó" : "agregó"} "${desc}" por ${money(e.amount)}${share ? ` · tu parte: ${money(share)}` : ""}`;
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ title: g?.name || "Delta Finance", body, tag: `${e.id}-${action}`, url: `./?grupo=${e.group_id}` }), { TTL: 86400, urgency: "high" });
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } }, JSON.stringify({ title: g?.name || "Delta Finance", body, tag: `${e.id}-${action}`, url: `./?grupo=${e.group_id}` }), { TTL: 86400, urgency: "high" });
         sent++;
       } catch (err) {
         const x = err as { statusCode?: number; body?: string; message?: string };
