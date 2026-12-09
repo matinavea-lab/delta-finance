@@ -239,3 +239,17 @@ returns void language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.drop_push(uuid) from public, anon;
 grant execute on function public.drop_push(uuid) to authenticated;
+
+-- Estadísticas públicas de uso (solo totales, sin datos personales)
+create or replace function public.app_stats() returns json
+language sql security definer stable set search_path = public as $$
+  select json_build_object(
+    'total',         (select count(*) from auth.users where email_confirmed_at is not null),
+    'delta-finance', (select count(*) from public.backups),
+    'sigma-fit',     (select count(*) from (select user_id from public.app_backups where app = 'sigma-fit'
+                                            union select user_id from public.profiles) s),
+    'phi-tasks',     (select count(*) from public.app_backups where app = 'phi-tasks')
+  );
+$$;
+revoke all on function public.app_stats() from public;
+grant execute on function public.app_stats() to anon, authenticated;
