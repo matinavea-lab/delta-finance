@@ -2200,11 +2200,24 @@
     return new Promise((ok, fail) => {
       const img = new Image(), url = URL.createObjectURL(file);
       img.onload = () => {
-        const k = Math.min(1, 1800 / Math.max(img.width, img.height)), w = Math.round(img.width * k), h = Math.round(img.height * k);
+        // ancho de trabajo ~1600 px: agranda fotos chicas y achica las enormes
+        const k = Math.min(2.5, 1600 / Math.min(img.width, img.height * 0.75)), w = Math.round(img.width * k), h = Math.round(img.height * k);
         const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-        const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, w, h);
-        const d = cx.getImageData(0, 0, w, h), p = d.data;
-        for (let i = 0; i < p.length; i += 4) { let g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; g = (g - 128) * 1.6 + 140; g = g < 0 ? 0 : g > 255 ? 255 : g; p[i] = p[i + 1] = p[i + 2] = g; }
+        const cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(img, 0, 0, w, h);
+        const d = cx.getImageData(0, 0, w, h), p = d.data, gray = new Uint8ClampedArray(w * h), hist = new Array(256).fill(0);
+        for (let i = 0, j = 0; i < p.length; i += 4, j++) { const g = (0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]) | 0; gray[j] = g; hist[g]++; }
+        // umbral adaptativo por bloques (sombras y papel térmico desparejo)
+        const bs = Math.max(16, Math.round(w / 40)), integ = new Float64Array((w + 1) * (h + 1));
+        for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += gray[y * w + x]; integ[(y + 1) * (w + 1) + x + 1] = integ[y * (w + 1) + x + 1] + row; } }
+        for (let y = 0; y < h; y++) {
+          const y0 = Math.max(0, y - bs), y1 = Math.min(h - 1, y + bs);
+          for (let x = 0; x < w; x++) {
+            const x0 = Math.max(0, x - bs), x1 = Math.min(w - 1, x + bs), n = (x1 - x0 + 1) * (y1 - y0 + 1);
+            const sum = integ[(y1 + 1) * (w + 1) + x1 + 1] - integ[y0 * (w + 1) + x1 + 1] - integ[(y1 + 1) * (w + 1) + x0] + integ[y0 * (w + 1) + x0];
+            const v = gray[y * w + x] < (sum / n) * 0.88 ? 0 : 255, i = (y * w + x) * 4;
+            p[i] = p[i + 1] = p[i + 2] = v;
+          }
+        }
         cx.putImageData(d, 0, 0); URL.revokeObjectURL(url); ok(cv);
       };
       img.onerror = () => { URL.revokeObjectURL(url); fail(new Error('No se pudo abrir la foto')); };
@@ -2215,16 +2228,21 @@
   function parseReceipt(text) {
     const items = []; let total = 0, tip = 0;
     const priceRe = /\$?\s*(\d{1,3}(?:[.,]\d{3})+|\d{3,7})(?:[.,]\d{1,2})?\s*$/;
-    String(text).split(/\n+/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).forEach((l) => {
+    const raw = String(text).split(/\n+/).map((l) => l.replace(/[“”"'`´]/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    // si el precio quedó solo en la línea siguiente, se junta con el nombre
+    const lines = [];
+    raw.forEach((l) => { const onlyPrice = /^\$?\s*\d{1,3}(?:[.,]\d{3})+$|^\$?\s*\d{3,7}$/.test(l); const prev = lines[lines.length - 1]; if (onlyPrice && prev && !priceRe.test(prev) && /[A-Za-zÁÉÍÓÚÑáéíóúñ]{3}/.test(prev)) lines[lines.length - 1] = prev + ' ' + l; else lines.push(l); });
+    lines.forEach((l) => {
       const m = l.match(priceRe); if (!m) return;
       const v = parseInt(m[1].replace(/[.,]/g, ''), 10); if (!v) return;
       const n = norm(l);
       if (/propina|servicio|\btip\b/.test(n)) { tip = v; return; }
       if (/\btotal\b/.test(n) && !/sub\s*-?\s*total/.test(n)) { if (v > total) total = v; return; }
       if (SKIP.test(l)) return;
-      let name = l.slice(0, m.index).replace(/[|_*~=]+/g, ' ').trim();
+      let name = l.slice(0, m.index).replace(/[|_*~=]+/g, ' ').replace(/\s\d+\s*[xX*]\s*\$?\s*\d{1,3}(?:[.,]\d{3})*\s*$/, '').trim();
       let qty = 1; const q = name.match(/^(\d{1,2})\s*(?:x|un\.?|und\.?|\*)?\s+(?=\D)/i);
       if (q) { qty = +q[1]; name = name.slice(q[0].length); }
+      name = name.replace(/^[xX*]\s*\$?\s*\d{1,3}(?:[.,]\d{3})*\s*/, '');
       name = name.replace(/\s+\d{3,}(?:[.,]\d{3})*\s*$/, '').replace(/^[^A-Za-zÁÉÍÓÚÑáéíóúñ]+/, '').replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ0-9)%½]+$/, '').trim();
       if (name.length < 2 || v < 100 || v > 2000000) return;
       name = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
@@ -2242,7 +2260,9 @@
       const T = await loadOCR();
       const cv = await prepImage(f);
       set('Leyendo la boleta…');
-      const { data } = await T.recognize(cv, 'spa', { logger: (m) => { if (m.status === 'recognizing text') set(`Leyendo la boleta… ${Math.round((m.progress || 0) * 100)} %`); } });
+      const wk = await T.createWorker('spa', 1, { logger: (m) => { if (m.status === 'recognizing text') set(`Leyendo la boleta… ${Math.round((m.progress || 0) * 100)} %`); } });
+      await wk.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+      const { data } = await wk.recognize(cv); wk.terminate();
       const r = parseReceipt(data.text || '');
       if (!r.items.length) { set('No encontré ítems. Prueba con más luz y la boleta estirada, o agrégalos a mano.'); return; }
       bill.items = bill.items.concat(r.items.map((it) => ({ id: uid(), name: it.name, price: it.price, who: [] })));
