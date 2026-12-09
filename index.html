@@ -18,7 +18,7 @@
 <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="icons/splash-828x1792.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -202,6 +202,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
     <div class="sec"><h3>App</h3></div>
     <div class="card">
       <div class="set-row"><label>Tema</label><div class="seg" id="s-theme" style="width:210px"><button data-t="auto">Auto</button><button data-t="light">Claro</button><button data-t="dark">Oscuro</button></div></div>
+      <div class="set-row"><label>Novedades de la app</label><button class="btn" id="s-news">Ver</button></div>
       <div class="set-row"><label>Respaldo</label><span style="display:flex;gap:6px"><button class="btn" id="exp">Exportar</button><button class="btn" id="imp">Importar</button></span></div>
       <input type="file" id="imp-file" accept="application/json" hidden>
     </div>
@@ -521,7 +522,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
 <script src="config.js?v=19"></script>
 <script src="vendor/supabase.js?v=19" defer></script>
-<script src="app.js?v=20" defer></script>
+<script src="news.js?v=1" defer></script>
+<script src="app.js?v=21" defer></script>
 <script>addEventListener('load',function(){setTimeout(function(){var s=document.getElementById('splash');if(s){s.classList.add('out');setTimeout(function(){s.remove()},500)}},300)});</script>
 </body>
 </html>

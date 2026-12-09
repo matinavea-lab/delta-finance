@@ -2679,6 +2679,8 @@
   })();
   setInterval(() => { if (user && !document.hidden && tab === 'shared') refreshGroups(); }, 30000);
   if (!S().onboarded && !api) openOnboarding();
+  if (window.showNews) showNews({ isNew: !S().onboarded, actions: { bill: openBill } });
+  $('#s-news').addEventListener('click', () => window.showNews && showNews({ all: true }));
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) return;
     ensureFixed(); render();
