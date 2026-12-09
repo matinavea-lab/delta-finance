@@ -875,7 +875,7 @@
       async leaveGroup(gid) { chk(await c.rpc('leave_group', { gid })); },
       async deleteAccount() { chk(await c.rpc('delete_account')); await c.auth.signOut(); },
       async saveExpense(e) { chk(await c.from('group_expenses').upsert({ ...e, updated_at: new Date().toISOString() })); },
-      async notify(expense_id, action) { await c.functions.invoke('notify', { body: { expense_id, action } }); },
+      async notify(expense_id, action) { const { error } = await c.functions.invoke(CFG.notifyFunction || 'notify', { body: { expense_id, action } }); if (error) throw error; },
       async savePush(sub) { chk(await c.from('push_subscriptions').upsert({ user_id: user.id, ...sub }, { onConflict: 'endpoint' })); },
       async deletePush(endpoint) { await c.from('push_subscriptions').delete().eq('endpoint', endpoint); },
       onAuth(cb) { c.auth.onAuthStateChange((ev, s) => cb(toUser(s && s.user), ev)); },
