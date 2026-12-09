@@ -192,3 +192,21 @@ drop policy if exists reviews_delete on public.app_reviews;
 create policy reviews_delete on public.app_reviews for delete using (user_id = auth.uid());
 grant select on public.app_reviews to anon, authenticated;
 grant insert, update, delete on public.app_reviews to authenticated;
+
+-- ---------- Avisos push de gastos compartidos ----------
+-- Cada teléfono que activa los avisos guarda aquí su "dirección" de notificaciones. Solo el dueño la ve.
+-- La función "notify" (supabase/functions/notify) los usa para avisar a los demás del grupo.
+create table if not exists public.push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subscriptions_user_idx on public.push_subscriptions(user_id);
+alter table public.push_subscriptions enable row level security;
+drop policy if exists push_own on public.push_subscriptions;
+create policy push_own on public.push_subscriptions for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+revoke all on public.push_subscriptions from anon;
+grant select, insert, update, delete on public.push_subscriptions to authenticated;

@@ -363,3 +363,29 @@ details.card[open] > summary::after { transform: rotate(90deg); }
 .pw-eye svg { width: 20px; height: 20px; }
 .pw-eye:active { background: var(--surface-3); }
 .field > span.pw-wrap { font-size: inherit; color: inherit; margin: 0; }
+
+/* v10: emojis de categoría, varios negocios, fecha */
+.dot.emo { width: 24px; height: 24px; display: inline-grid; place-items: center; font-size: 13px; line-height: 1; }
+.chips button .dot.emo { width: 22px; height: 22px; font-size: 12px; margin-left: -4px; }
+.tx .ic.emo { font-size: 19px; font-weight: 400; }
+.cat-edit { grid-template-columns: 34px 44px 1fr 28px; }
+.cat-edit .emo-in { border: 0; background: var(--surface-2); border-radius: 12px; padding: 8px 0; text-align: center; font-size: 18px; width: 100%; }
+.biz-card { display: flex; align-items: center; gap: 12px; cursor: pointer; -webkit-touch-callout: none; }
+.biz-card .t { flex: 1; min-width: 0; display: grid; }
+.biz-card .t b { font-size: 16px; }
+.biz-card .t span { font-size: 13px; color: var(--muted); }
+.biz-ic.sm { width: 42px; height: 42px; border-radius: 14px; background: var(--accent-soft); display: grid; place-items: center; flex: none; }
+.biz-ic.sm svg { width: 22px; height: 22px; color: var(--accent); }
+.biz-card .more { border: 0; background: none; color: var(--muted); font-size: 22px; width: 36px; height: 36px; border-radius: 50%; }
+.menu-list { display: grid; gap: 8px; margin-top: 6px; }
+.btn.wide { width: 100%; }
+#biz-new { margin-top: 4px; }
+.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.field input[type="date"], input[type="date"] { -webkit-appearance: none; appearance: none; min-width: 0; width: 100%; max-width: 100%; display: block; box-sizing: border-box; min-height: 46px; text-align: left; }
+input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.field { min-width: 0; }
+.tabbar button { position: relative; }
+.tabbar button.has-new::after { content: ''; position: absolute; top: 6px; right: calc(50% - 16px); width: 9px; height: 9px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--tabbar); }
+.new-badge { font-style: normal; font-size: 11px; font-weight: 700; background: var(--danger); color: #1b1b1b; padding: 2px 7px; border-radius: 8px; margin-left: 6px; vertical-align: middle; }
+#paste-sheet .sheet-actions { flex-wrap: wrap; }
+#paste-sheet #paste-clip { flex: 1 1 100%; }

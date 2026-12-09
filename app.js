@@ -40,23 +40,43 @@
   }
 
   // ---------- Estado ----------
+  // Emoji según el nombre de la categoría (se reconoce al crearla; se puede cambiar)
+  const EMOJI_RULES = [
+    [/super|mercado|almac|feria|abarrote|despensa/, '🛒'], [/comida|almuerzo|restoran|restaurant|delivery|aliment|cena|food/, '🍴'],
+    [/caf[eé]|cafeter/, '☕'], [/salida|carrete|bar\b|trago|cerveza|copete|fiesta/, '🍻'], [/transp|micro|metro|uber|taxi|pasaje|movil/, '🚌'],
+    [/bencina|combust|nafta|gasolin|petr[oó]leo/, '⛽'], [/auto|coche|veh[ií]c|estacion|peaje|tag|mec[aá]nic/, '🚗'], [/hogar|casa|depa|arriendo|alquiler|dividendo|hipotec/, '🏠'],
+    [/luz|electric|agua|gas\b|gas |cuenta|servicio b[aá]sic|internet|tel[eé]fono|celular|plan/, '💡'], [/salud|m[eé]dic|doctor|farmac|remedio|cl[ií]nica|dental|dentista|isapre|fonasa/, '💊'],
+    [/gym|gimnasio|deporte|f[uú]tbol|entren|fit/, '🏋️'], [/ocio|entreten|panorama|cine|juego|hobby/, '🎉'], [/suscrip|netflix|spotify|streaming|apps?\b/, '📺'],
+    [/compra|tienda|shopping/, '🛍️'], [/ropa|vestuario|zapat|moda/, '👕'], [/educa|colegio|universidad|u\b|curso|libro|estudi|matr[ií]cula|arancel/, '🎓'],
+    [/viaje|vacacion|hotel|vuelo|avi[oó]n|turismo/, '✈️'], [/mascota|perro|gato|veterin/, '🐶'], [/regalo|cumple/, '🎁'], [/ni[nñ]o|hijo|beb[eé]|guarder/, '🧸'],
+    [/belleza|peluquer|barber|est[eé]tica|cosm[eé]t/, '💇'], [/ahorro|inversi[oó]n/, '🐷'], [/deuda|cr[eé]dito|pr[eé]stamo|tarjeta|banco|comisi/, '💳'],
+    [/donaci|iglesia|ayuda/, '🤝'], [/trabajo|oficina|negocio/, '💼'], [/tecnolog|computa|electr[oó]nic/, '💻'], [/seguro/, '🛡️'], [/impuesto|contribuci|sii/, '🧾'],
+    [/pareja|cita/, '❤️'], [/familia/, '👪'], [/otro|vario|misc/, '📦'],
+  ];
+  function guessEmoji(name) {
+    const n = String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const r = EMOJI_RULES.find(([re]) => re.test(n));
+    return r ? r[1] : '🏷️';
+  }
+  const dotOf = (c) => `<span class="dot emo" style="background:${c.color}">${c.emoji || guessEmoji(c.name)}</span>`;
+  const icOf = (c) => `<div class="ic emo" style="background:${c.color}">${c.emoji || guessEmoji(c.name)}</div>`;
   const CAT_DEFAULTS = [
     ['super', 'Supermercado', '#6EA1C0'], ['food', 'Comida', '#E6B98A'], ['transp', 'Transporte', '#8FB996'],
     ['home', 'Hogar', '#B79CD9'], ['health', 'Salud', '#E7A49C'], ['fun', 'Ocio', '#D9C36E'],
     ['subs', 'Suscripciones', '#7FC6C6'], ['shop', 'Compras', '#D99CB8'], ['other', 'Otros', '#93AAB9'],
-  ].map(([id, name, color]) => ({ id, name, color }));
-  const INCOME_CAT = { id: 'inc', name: 'Ingreso', color: '#6F7D8E' };
-  const BIZ_CAT = { id: 'biz', name: 'Negocio', color: '#BFA97A' };
+  ].map(([id, name, color]) => ({ id, name, color, emoji: guessEmoji(name) }));
+  const INCOME_CAT = { id: 'inc', name: 'Ingreso', color: '#6F7D8E', emoji: '💰' };
+  const BIZ_CAT = { id: 'biz', name: 'Negocio', color: '#BFA97A', emoji: '💼' };
 
   // Versión del formato de datos. Las actualizaciones solo AGREGAN campos: nunca se borra ni reinicia lo guardado.
-  const DATA_VERSION = 2;
+  const DATA_VERSION = 3;
   const defaults = () => ({
     v: DATA_VERSION, tx: [], cats: CAT_DEFAULTS.map((c) => ({ ...c })), rules: {}, fixed: [], settles: [],
     settings: { name: '', salary: 0, payday: 1, limits: { day: 0, week: 0, month: 0 }, partner: '', share: 50, theme: 'auto', onboarded: false },
     alerts: {}, fixedDone: {}, deleted: {},
     groups: [], groupFixedDone: {},
     budgets: {}, budgetHist: {},
-    biz: null, bizTx: [],
+    biz: null, bizs: [], bizTx: [], seenShared: {},
     meta: { updatedAt: 0, lastSync: 0 },
   });
   function migrate(p) {
@@ -67,6 +87,12 @@
       out.tx = (out.tx || []).map((t) => ({ ...t, u: t.u || t.created || Date.now() }));
       out.fixed = (out.fixed || []).map((f) => ({ ...f, u: f.u || Date.now() }));
     }
+    // v2 → v3: varios negocios (el que existía pasa a ser el primero) y emoji por categoría
+    out.bizs = Array.isArray(out.bizs) ? out.bizs : [];
+    if (out.biz && !out.bizs.length) out.bizs = [{ ...out.biz, id: out.biz.id || 'biz-principal', u: out.biz.u || Date.now() }];
+    out.biz = null;
+    if (out.bizs.length) out.bizTx = (out.bizTx || []).map((t) => (t.bizId ? t : { ...t, bizId: out.bizs[0].id }));
+    out.cats = (out.cats || []).map((c) => (c.emoji ? c : { ...c, emoji: guessEmoji(c.name) }));
     out.v = DATA_VERSION;
     return out;
   }
@@ -101,7 +127,31 @@
   const partnerName = () => S().partner.trim() || 'tu pareja';
 
   // ---------- Periodos (de día de pago a día de pago) ----------
-  function payDate(y, m) { return new Date(y, m, Math.min(S().payday || 1, daysIn(y, m))); }
+  // Feriados de Chile que pueden caer a fin de mes (para el "último día hábil")
+  function easter(y) {
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1;
+    return new Date(y, mo - 1, da);
+  }
+  const holidayCache = {};
+  function holidays(y) {
+    if (holidayCache[y]) return holidayCache[y];
+    const set = new Set(), add = (d) => set.add(dayKey(d)), on = (m, d) => new Date(y, m - 1, d);
+    // trasladables al lunes (San Pedro y San Pablo, Encuentro de dos mundos)
+    const moveMonday = (d) => { const w = d.getDay(); if (w === 2 || w === 3 || w === 4) return addDays(d, 1 - w); if (w === 5) return addDays(d, 3); return d; };
+    [[1, 1], [5, 1], [5, 21], [6, 20], [7, 16], [8, 15], [9, 18], [9, 19], [11, 1], [12, 8], [12, 25], [12, 31]].forEach(([m, d]) => add(on(m, d))); // 31-dic: feriado bancario
+    add(moveMonday(on(6, 29))); add(moveMonday(on(10, 12)));
+    const ev = on(10, 31), w = ev.getDay(); add(w === 2 ? addDays(ev, -4) : w === 3 ? addDays(ev, 2) : ev);
+    const gf = addDays(easter(y), -2); add(gf); add(addDays(gf, 1));
+    return (holidayCache[y] = set);
+  }
+  function lastBusinessDay(y, m) {
+    let d = new Date(y, m, daysIn(y, m));
+    while (d.getDay() === 0 || d.getDay() === 6 || holidays(d.getFullYear()).has(dayKey(d))) d = addDays(d, -1);
+    return d;
+  }
+  function payDate(y, m) { return S().payday === -1 ? lastBusinessDay(y, m) : new Date(y, m, Math.min(S().payday || 1, daysIn(y, m))); }
   function cycle(offset = 0) {
     const t = new Date(); t.setHours(0, 0, 0, 0);
     let y = t.getFullYear(), m = t.getMonth();
@@ -306,7 +356,7 @@
     $$('.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + t));
     $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
     $('#title').textContent = TITLES[t];
-    $('#fab').classList.toggle('hidden', t === 'settings' || (t === 'biz' && !state.biz) || (t === 'shared' && !openGroupId));
+    $('#fab').classList.toggle('hidden', t === 'settings' || (t === 'biz' && !B()) || (t === 'shared' && !openGroupId));
     $('#btn-settings').classList.toggle('on', t === 'settings');
     window.scrollTo(0, 0);
     render();
@@ -329,7 +379,7 @@
     if (t.source && t.source !== 'manual') sub.push(t.source);
     const sign = t.type === 'ingreso' ? '+' : '';
     return `<div class="tx" data-id="${t.id}">
-      <div class="ic" style="background:${c.color}">${esc((t.merchant || c.name).trim().charAt(0).toUpperCase())}</div>
+      ${icOf(c)}
       <div class="t"><b>${esc(t.merchant || c.name)}</b><span>${esc(sub.join(' · '))}</span></div>
       <div class="a ${t.type === 'ingreso' ? 'in' : ''}">${sign}${money(t.amount)}${t.shared && t.type === 'gasto' ? `<small>tu parte ${money(mine(t))}</small>` : ''}${t.virtual === 'group' && t.total !== t.amount ? `<small>tu parte de ${money(t.total)}</small>` : ''}</div>
     </div>`;
@@ -460,8 +510,8 @@
   const fillSelect = (sel, opts, val) => { sel.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join(''); sel.value = String(val); };
   function renderTxCats() {
     const box = $('#tx-cats');
-    if (txType === 'ingreso') { box.innerHTML = `<button type="button" class="on"><span class="dot" style="background:${INCOME_CAT.color}"></span>Ingreso</button>`; return; }
-    box.innerHTML = state.cats.map((c) => `<button type="button" data-c="${c.id}" class="${c.id === txCat ? 'on' : ''}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('');
+    if (txType === 'ingreso') { box.innerHTML = `<button type="button" class="on">${dotOf(INCOME_CAT)}Ingreso</button>`; return; }
+    box.innerHTML = state.cats.map((c) => `<button type="button" data-c="${c.id}" class="${c.id === txCat ? 'on' : ''}">${dotOf(c)}${esc(c.name)}</button>`).join('');
   }
   $('#tx-cats').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; txCat = b.dataset.c; renderTxCats(); });
   $('#tx-type').addEventListener('click', (e) => {
@@ -486,8 +536,9 @@
   let txGPaid = null;
   function renderTxGroup() {
     const usable = state.groups.filter((g) => g.me);
-    const show = !editing && txType === 'gasto' && usable.length > 0;
+    const show = txType === 'gasto' && usable.length > 0 && (!editing || (!editing.shared && !editing.bizRef));
     $('#tx-group-wrap').classList.toggle('hidden', !show);
+    $('#tx-group-lbl').textContent = editing ? '¿Es un gasto compartido? Pásalo a un grupo' : '¿Es un gasto compartido?';
     const g = show && state.groups.find((x) => x.id === $('#tx-group').value);
     $('#tx-group-box').classList.toggle('hidden', !g);
     if (!g) return;
@@ -500,24 +551,28 @@
   $('#tx-gpaid').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { txGPaid = b.dataset.m; renderTxGroup(); } });
   $('#tx-amount').addEventListener('input', () => { if (!$('#tx-group-box').classList.contains('hidden')) txSplit.render(pesos($('#tx-amount').value)); });
 
-  function openTx(t) {
+  let txSource = 'manual';
+  function openTx(t, pre, preGroup) {
     editing = t || null;
-    txType = t ? t.type : 'gasto';
-    txCat = t ? t.cat : null; guessedCat = null;
+    txSource = (pre && pre.source) || 'manual';
+    if (pre) t = null;
+    const src = t || pre;
+    txType = src ? src.type || 'gasto' : 'gasto';
+    txCat = src ? src.cat || null : null; guessedCat = null;
     $('#tx-h').textContent = t ? 'Editar movimiento' : 'Nuevo movimiento';
     $$('#tx-type button').forEach((b) => b.classList.toggle('on', b.dataset.v === txType));
-    $('#tx-amount').value = t ? t.amount.toLocaleString('es-CL') : '';
-    $('#tx-merchant').value = t ? t.merchant : '';
-    $('#tx-note').value = t ? t.note : '';
-    $('#tx-date').value = t ? t.date : dayKey();
-    fillSelect($('#tx-group'), [['', 'No, es solo mío']].concat(state.groups.filter((g) => g.me).map((g) => [g.id, esc(g.name)])), '');
+    $('#tx-amount').value = src ? src.amount.toLocaleString('es-CL') : '';
+    $('#tx-merchant').value = src ? src.merchant || '' : '';
+    $('#tx-note').value = src ? src.note || '' : '';
+    $('#tx-date').value = src ? src.date || dayKey() : dayKey();
+    fillSelect($('#tx-group'), [['', 'No, es solo mío']].concat(state.groups.filter((g) => g.me).map((g) => [g.id, esc(g.name)])), preGroup && groupById(preGroup) ? preGroup : '');
     txGPaid = null; txSplit.st.g = null;
     renderTxGroup();
     $('#tx-del').classList.toggle('hidden', !t);
     if (!txCat && txType === 'gasto') { txCat = guessCat(''); guessedCat = txCat; }
     renderTxCats();
     $('#tx-sheet').showModal();
-    if (!t) setTimeout(() => $('#tx-amount').focus(), 60);
+    if (!t && !pre) setTimeout(() => $('#tx-amount').focus(), 60);
   }
   $('#fab').addEventListener('click', () => openTx());
   $('#tx-form').addEventListener('submit', (e) => {
@@ -531,17 +586,21 @@
     };
     // aprender la categoría del comercio
     if (data.type === 'gasto' && data.merchant) { const k = ruleKey(data.merchant); if (k) state.rules[k] = data.cat; }
-    const gid = !editing && txType === 'gasto' ? $('#tx-group').value : '';
+    const gid = txType === 'gasto' && !$('#tx-group-wrap').classList.contains('hidden') ? $('#tx-group').value : '';
     if (gid) {
       const g = state.groups.find((x) => x.id === gid);
       const sp = txSplit.compute(amount);
       if (sp.msg) { e.preventDefault(); toast(sp.msg); return; }
-      save();
+      // si era un gasto personal, pasa al grupo: en tus movimientos queda solo tu parte
+      const old = editing;
+      if (old) { state.tx = state.tx.filter((x) => x !== old); markDeleted(old.id); }
+      save(); renderAll();
       addGroupExpense(g, { description: data.merchant || catOf(data.cat).name, amount, paid_by: txGPaid || g.me, split: sp.split, cat: data.cat, date: data.date })
-        .then(() => toast(`Gasto agregado a ${g.name}`)).catch((err) => toast(err.message));
+        .then(() => toast(`Gasto agregado a ${g.name}`))
+        .catch((err) => { if (old) { state.tx.push(old); delete state.deleted[old.id]; save(); renderAll(); } toast(err.message); });
       return;
     }
-    if (editing) touch(Object.assign(editing, data)); else addTx(data, 'manual');
+    if (editing) touch(Object.assign(editing, data)); else addTx(data, txSource);
     save();
     const alert = data.type === 'gasto' ? checkAlerts() : '';
     renderAll();
@@ -562,11 +621,12 @@
     const fresh = parsed.filter((p) => !isDup(p));
     $('#parsed').innerHTML = parsed.length ? parsed.map((p) => {
       const c = catOf(p.cat), dup = isDup(p);
-      return `<div class="tx" style="${dup ? 'opacity:.45' : ''}"><div class="ic" style="background:${c.color}">${esc(p.merchant.charAt(0).toUpperCase())}</div>
+      return `<div class="tx" style="${dup ? 'opacity:.45' : ''}">${icOf(c)}
         <div class="t"><b>${esc(p.merchant)}</b><span>${esc(c.name)} · ${fmtDay(p.date, { day: 'numeric', month: 'short' })}${dup ? ' · ya registrado' : ''}</span></div>
         <div class="a ${p.type === 'ingreso' ? 'in' : ''}">${p.type === 'ingreso' ? '+' : ''}${money(p.amount)}</div></div>`;
     }).join('') : ($('#paste-text').value.trim() ? '<div class="empty">No encontré un monto. Revisa que el texto tenga el valor, por ejemplo $12.990.</div>' : '');
     $('#paste-add').disabled = !fresh.length;
+    $('#paste-share').classList.toggle('hidden', !(fresh.length === 1 && fresh[0].type !== 'ingreso' && state.groups.some((g) => g.me)));
     $('#paste-add').textContent = fresh.length > 1 ? `Agregar ${fresh.length}` : 'Agregar';
   }
   $('#paste-text').addEventListener('input', renderParsed);
@@ -579,6 +639,13 @@
     $('#paste-text').value = ''; renderParsed();
     $('#paste-sheet').showModal();
     await readClipboard();
+  });
+  $('#paste-share').addEventListener('click', () => {
+    const fresh = parsed.filter((p) => !isDup(p));
+    if (fresh.length !== 1) return;
+    $('#paste-sheet').close();
+    const usable = state.groups.filter((g) => g.me);
+    openTx(null, { ...fresh[0], source: 'notificación' }, usable.length === 1 ? usable[0].id : '');
   });
   $('#paste-add').addEventListener('click', () => {
     const fresh = parsed.filter((p) => !isDup(p));
@@ -605,6 +672,11 @@
     items = items.filter((p) => p.amount && !isDup(p));
     history.replaceState(null, '', location.pathname);
     if (!items.length) return;
+    // si tienes grupos, se abre para revisarlo y elegir si es compartido antes de guardarlo
+    if (items.length === 1 && items[0].type !== 'ingreso' && state.groups.some((g) => g.me)) {
+      setTimeout(() => openTx(null, { ...items[0], source: 'atajo' }), 250);
+      return;
+    }
     const snap = snapshot();
     items.forEach((p) => addTx(p, 'atajo'));
     save();
@@ -613,7 +685,7 @@
   }
 
   // ---------- Ajustes ----------
-  const dayOpts = Array.from({ length: 31 }, (_, i) => [i + 1, i + 1 === 31 ? '31 (último día)' : String(i + 1)]);
+  const dayOpts = Array.from({ length: 31 }, (_, i) => [i + 1, i + 1 === 31 ? '31 (último día)' : String(i + 1)]).concat([[-1, 'Último día hábil']]);
   function setMoneyField(el, val) { el.value = val ? money(val) : ''; }
   function bindMoney(el, get, set) {
     el.addEventListener('focus', () => { const v = get(); el.value = v ? v.toLocaleString('es-CL') : ''; });
@@ -629,9 +701,12 @@
   $('#s-share').addEventListener('change', (e) => { S().share = +e.target.value; save(); });
   $('#s-notify').addEventListener('click', async () => {
     if (!('Notification' in window)) { toast('En iPhone, instala Delta en la pantalla de inicio para recibir avisos'); return; }
-    const r = await Notification.requestPermission();
+    if (pushOn()) { await disablePush(); renderSettings(); toast('Avisos de grupos desactivados en este teléfono'); return; }
+    const r = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    if (r !== 'granted') { renderSettings(); toast('Avisos no permitidos; igual verás lo nuevo dentro de Delta'); return; }
+    const ok = await enablePush(false);
     renderSettings();
-    toast(r === 'granted' ? 'Avisos activados' : 'Avisos no permitidos; igual verás el aviso dentro de Delta');
+    toast(ok ? 'Avisos activados: te llegarán los gastos que agreguen en tus grupos' : user ? 'Avisos de límites activados' : 'Avisos de límites activados. Inicia sesión para recibir los de tus grupos');
   });
   $('#s-theme').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; S().theme = b.dataset.t; save(); applyTheme(); renderSettings(); });
 
@@ -643,26 +718,33 @@
     setMoneyField($('#s-lweek'), S().limits.week);
     setMoneyField($('#s-lmonth'), S().limits.month);
     fillSelect($('#s-payday'), dayOpts, S().payday);
+    { const nx = cycle(1).startD; $('#s-payhint').textContent = `${S().payday === -1 ? 'Lunes a viernes, sin contar feriados. ' : ''}Próximo pago: ${nx.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })}. El mes de Delta va de un día de pago al siguiente.`; }
     $('#s-partner').value = S().partner;
     fillSelect($('#s-share'), [25, 30, 40, 50, 60, 70, 75].map((v) => [v, v + ' %']), S().share);
     const perm = 'Notification' in window ? Notification.permission : 'na';
-    $('#s-notify').textContent = perm === 'granted' ? 'Activados' : 'Activar avisos';
-    $('#s-notify').disabled = perm === 'granted';
+    $('#s-notify').textContent = pushOn() ? 'Desactivar' : perm === 'granted' && (!user || !pushSupported()) ? 'Activados' : 'Activar avisos';
+    $('#s-notify').disabled = perm === 'granted' && !pushOn() && (!user || !pushSupported());
     $$('#s-theme button').forEach((b) => b.classList.toggle('on', b.dataset.t === S().theme));
     // categorías
     $('#cat-list').innerHTML = state.cats.map((c) => `<div class="cat-edit" data-id="${c.id}">
-      <input type="color" value="${c.color}" aria-label="Color"><input type="text" value="${esc(c.name)}" aria-label="Nombre">
+      <input type="color" value="${c.color}" aria-label="Color"><input class="emo-in" value="${esc(c.emoji || guessEmoji(c.name))}" aria-label="Emoji" maxlength="8"><input type="text" value="${esc(c.name)}" aria-label="Nombre">
       <button aria-label="Borrar categoría">×</button></div>`).join('');
     // gastos fijos
     $('#fixed-list').innerHTML = state.fixed.length ? state.fixed.map((f) => {
       const c = catOf(f.cat);
-      return `<div class="tx" data-fx="${f.id}"><div class="ic" style="background:${c.color}">${esc(f.name.charAt(0).toUpperCase())}</div><div class="t"><b>${esc(f.name)}</b><span>Día ${f.day} · ${esc(c.name)}${f.group && groupById(f.group) ? ' · ' + esc(groupById(f.group).name) : f.shared ? ' · en conjunto' : ''}</span></div><div class="a">${money(f.amount)}</div></div>`;
+      return `<div class="tx" data-fx="${f.id}">${icOf(c)}<div class="t"><b>${esc(f.name)}</b><span>Día ${f.day} · ${esc(c.name)}${f.group && groupById(f.group) ? ' · ' + esc(groupById(f.group).name) : f.shared ? ' · en conjunto' : ''}</span></div><div class="a">${money(f.amount)}</div></div>`;
     }).join('') : '<div class="empty" style="padding:12px">Arriendo, cuentas o suscripciones: se registran solos cada mes.</div>';
   }
   $('#cat-list').addEventListener('change', (e) => {
     const row = e.target.closest('.cat-edit'); if (!row) return;
     const c = state.cats.find((x) => x.id === row.dataset.id); if (!c) return;
-    if (e.target.type === 'color') c.color = e.target.value; else c.name = e.target.value.trim() || c.name;
+    if (e.target.type === 'color') c.color = e.target.value;
+    else if (e.target.classList.contains('emo-in')) c.emoji = [...e.target.value.trim()].slice(0, 2).join('') || guessEmoji(c.name);
+    else {
+      const prevAuto = !c.emoji || c.emoji === guessEmoji(c.name) || c.emoji === '🏷️';
+      c.name = e.target.value.trim() || c.name;
+      if (prevAuto) { c.emoji = guessEmoji(c.name); renderSettings(); }
+    }
     save(); renderHome();
   });
   $('#cat-list').addEventListener('click', (e) => {
@@ -679,14 +761,14 @@
   });
   $('#add-cat').addEventListener('click', () => {
     const colors = ['#6EA1C0', '#E6B98A', '#8FB996', '#B79CD9', '#E7A49C', '#D9C36E', '#7FC6C6', '#D99CB8'];
-    state.cats.push({ id: uid(), name: 'Nueva categoría', color: colors[state.cats.length % colors.length] });
+    state.cats.push({ id: uid(), name: 'Nueva categoría', color: colors[state.cats.length % colors.length], emoji: '🏷️' });
     save(); renderSettings();
     const inputs = $$('#cat-list input[type=text]'); const last = inputs[inputs.length - 1]; last.focus(); last.select();
   });
 
   // gastos fijos
   let fxEditing = null, fxCat = null;
-  function renderFxCats() { $('#fx-cats').innerHTML = state.cats.map((c) => `<button type="button" data-c="${c.id}" class="${c.id === fxCat ? 'on' : ''}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join(''); }
+  function renderFxCats() { $('#fx-cats').innerHTML = state.cats.map((c) => `<button type="button" data-c="${c.id}" class="${c.id === fxCat ? 'on' : ''}">${dotOf(c)}${esc(c.name)}</button>`).join(''); }
   $('#fx-cats').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) { fxCat = b.dataset.c; renderFxCats(); } });
   moneyInput($('#fx-amount'));
   function openFixed(f) {
@@ -793,6 +875,9 @@
       async leaveGroup(gid) { chk(await c.rpc('leave_group', { gid })); },
       async deleteAccount() { chk(await c.rpc('delete_account')); await c.auth.signOut(); },
       async saveExpense(e) { chk(await c.from('group_expenses').upsert({ ...e, updated_at: new Date().toISOString() })); },
+      async notify(expense_id, action) { await c.functions.invoke('notify', { body: { expense_id, action } }); },
+      async savePush(sub) { chk(await c.from('push_subscriptions').upsert({ user_id: user.id, ...sub }, { onConflict: 'endpoint' })); },
+      async deletePush(endpoint) { await c.from('push_subscriptions').delete().eq('endpoint', endpoint); },
       onAuth(cb) { c.auth.onAuthStateChange((ev, s) => cb(toUser(s && s.user), ev)); },
     };
   }
@@ -818,7 +903,7 @@
     const del = { ...remote.deleted, ...local.deleted };
     const out = migrate({ ...older, ...newer });
     out.deleted = del;
-    ['tx', 'fixed', 'settles', 'bizTx'].forEach((k) => { out[k] = mergeById(local[k], remote[k], del); });
+    ['tx', 'fixed', 'settles', 'bizTx', 'bizs'].forEach((k) => { out[k] = mergeById(local[k], remote[k], del); });
     ['alerts', 'fixedDone', 'groupFixedDone', 'rules', 'budgetHist'].forEach((k) => { out[k] = { ...(older[k] || {}), ...(newer[k] || {}) }; });
     out.groups = local.groups;
     out.meta = { ...local.meta, updatedAt: Math.max(local.meta.updatedAt || 0, remote.meta.updatedAt || 0), owner: local.meta.owner };
@@ -991,6 +1076,8 @@
       list.innerHTML = ''; showGroupView(false); return;
     }
     acc.innerHTML = '';
+    if (openGroupId && groupById(openGroupId) && tab === 'shared') markSeen(openGroupId);
+    renderSharedDot();
     if (openGroupId && groupById(openGroupId)) { showGroupView(true); renderGroupDetail(); return; }
     showGroupView(false);
     list.innerHTML = state.groups.length ? state.groups.map((g) => {
@@ -998,7 +1085,7 @@
       const bal = g.me ? groupBalances(g)[g.me] || 0 : 0;
       const [lbl, cls] = myBalanceText(bal);
       return `<div class="card gcard" data-g="${g.id}"><div class="gk" style="background:${k[2]}">${esc(g.name.charAt(0).toUpperCase())}</div>
-        <div class="gt"><b>${esc(g.name)}</b><span>${esc(k[1])} · ${g.members.length} ${g.members.length === 1 ? 'persona' : 'personas'}</span></div>
+        <div class="gt"><b>${esc(g.name)}${unseenIn(g) ? ` <em class="new-badge">${unseenIn(g)} nuevo${unseenIn(g) > 1 ? 's' : ''}</em>` : ''}</b><span>${esc(k[1])} · ${g.members.length} ${g.members.length === 1 ? 'persona' : 'personas'}</span></div>
         <div class="ga ${cls}"><small>${lbl}</small>${Math.abs(bal) >= 1 ? money(Math.abs(bal)) : ''}</div></div>`;
     }).join('') : `<div class="card intro"><p class="muted small" style="margin:0">${groupsLoaded ? 'Aún no tienes grupos. Crea uno o únete con el código que te envíen.' : 'Cargando tus grupos…'}</p></div>`;
   }
@@ -1042,7 +1129,7 @@
     const c = catOf(e.cat || guessCat(e.description));
     const n = Object.keys(e.split || {}).length;
     const share = g.me ? Number((e.split || {})[g.me] || 0) : 0;
-    return `<div class="tx" data-id="g:${g.id}:${e.id}"><div class="ic" style="background:${c.color}">${esc((e.description || '?').charAt(0).toUpperCase())}</div>
+    return `<div class="tx" data-id="g:${g.id}:${e.id}">${icOf(c)}
       <div class="t"><b>${esc(e.description || 'Gasto')}</b><span>Pagó ${esc(e.paid_by === g.me ? 'tú' : payer.name)} · entre ${n}</span></div>
       <div class="a">${money(Number(e.amount))}${share ? `<small>tu parte ${money(share)}</small>` : ''}</div></div>`;
   }
@@ -1296,7 +1383,7 @@
     $('#gx-paid').innerHTML = g.members.map((m) => `<button type="button" data-m="${m.id}" class="${m.id === gx.paid ? 'on' : ''}">${esc(memberLabel(g, m))}</button>`).join('');
     $('#gx-split').innerHTML = g.members.map((m) => `<button type="button" data-m="${m.id}" class="${gx.split.includes(m.id) ? 'on' : ''}" ${pago && m.id === gx.paid ? 'disabled' : ''}>${esc(memberLabel(g, m))}</button>`).join('');
     if (!pago && !gx.splitRendered) { gxSplit.render(pesos($('#gx-amount').value)); gx.splitRendered = true; }
-    $('#gx-cats').innerHTML = state.cats.map((c) => `<button type="button" data-c="${c.id}" class="${c.id === gx.cat ? 'on' : ''}"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</button>`).join('');
+    $('#gx-cats').innerHTML = state.cats.map((c) => `<button type="button" data-c="${c.id}" class="${c.id === gx.cat ? 'on' : ''}">${dotOf(c)}${esc(c.name)}</button>`).join('');
   }
   function openGroupExpense(gid, eid, preset = {}) {
     const g = groupById(gid); if (!g) return;
@@ -1361,6 +1448,7 @@
     $('#gx-save').disabled = true;
     try {
       await api.saveExpense(row);
+      pushNotify(row.id, gx.e ? 'editado' : gx.kind === 'pago' ? 'pago' : 'nuevo');
       $('#gx-sheet').close();
       await refreshGroups();
       toast(gx.kind === 'pago' ? 'Pago registrado' : gx.e ? 'Gasto actualizado' : `Gasto de ${money(amount)} agregado`);
@@ -1370,11 +1458,43 @@
   });
   $('#gx-del').addEventListener('click', async () => {
     if (!gx || !gx.e) return;
-    try { await api.saveExpense({ ...gx.e, deleted: true }); $('#gx-sheet').close(); await refreshGroups(); toast('Borrado del grupo'); } catch (err) { $('#gx-msg').textContent = errText(err); }
+    try { await api.saveExpense({ ...gx.e, deleted: true }); pushNotify(gx.e.id, 'borrado'); $('#gx-sheet').close(); await refreshGroups(); toast('Borrado del grupo'); } catch (err) { $('#gx-msg').textContent = errText(err); }
   });
+  // ---------- Avisos de gastos compartidos ----------
+  function pushNotify(id, action) { if (api && api.notify && user) api.notify(id, action).catch(() => {}); }
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const urlB64 = (b) => { const p = '='.repeat((4 - (b.length % 4)) % 4); const r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
+  async function enablePush(quiet) {
+    if (!api || !user || !CFG.vapidPublicKey || !pushSupported()) return false;
+    if (Notification.permission !== 'granted') { if (quiet) return false; if ((await Notification.requestPermission()) !== 'granted') return false; }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64(CFG.vapidPublicKey) });
+      const j = sub.toJSON();
+      await api.savePush({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+      localStorage.setItem('deltaf-push', user.id);
+      return true;
+    } catch (e) { if (!quiet) toast('No se pudieron activar los avisos de grupos'); return false; }
+  }
+  async function disablePush() {
+    try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) { if (api) await api.deletePush(sub.endpoint); await sub.unsubscribe(); } } catch (e) {}
+    localStorage.removeItem('deltaf-push');
+  }
+  const pushOn = () => !!(user && localStorage.getItem('deltaf-push') === user.id && 'Notification' in window && Notification.permission === 'granted');
+  // gastos que agregaron otros y aún no viste
+  function unseenIn(g) {
+    if (!user) return 0;
+    if (state.seenShared[g.id] == null) { state.seenShared[g.id] = Date.now(); return 0; }
+    return g.expenses.filter((e) => !e.deleted && e.created_by && e.created_by !== user.id && (Date.parse(e.updated_at) || 0) > state.seenShared[g.id]).length;
+  }
+  function markSeen(gid) { state.seenShared[gid] = Date.now(); save({ silent: true }); }
+  function renderSharedDot() { const n = state.groups.reduce((a, g) => a + (g.id === openGroupId && tab === 'shared' ? 0 : unseenIn(g)), 0); $('[data-tab="shared"]').classList.toggle('has-new', n > 0); }
   async function addGroupExpense(g, f) {
     if (!api || !user) throw new Error('Inicia sesión para compartir gastos');
-    await api.saveExpense({ id: uuid(), group_id: g.id, kind: 'gasto', deleted: false, ...f });
+    const id = uuid();
+    await api.saveExpense({ id, group_id: g.id, kind: 'gasto', deleted: false, ...f });
+    pushNotify(id, 'nuevo');
     await refreshGroups();
   }
   // gastos fijos compartidos (arriendo con roomies, por ejemplo): uno por mes, sin duplicarse entre teléfonos
@@ -1484,6 +1604,7 @@
       $('#acc-out').addEventListener('click', async () => {
         if (!confirm('¿Cerrar sesión? Tus datos se quedan en este teléfono y en tu cuenta.')) return;
         await syncNow();
+        await disablePush();
         forgetVault();
         try { await api.signOut(); } catch (e) {}
         user = null; state.groups = []; openGroupId = null; groupsLoaded = false; save({ silent: true });
@@ -1509,24 +1630,28 @@
   ];
   const METHODS = ['Efectivo', 'Débito', 'Crédito', 'Transferencia'];
   const bizType = (id) => BIZ_TYPES.find((t) => t.id === id) || BIZ_TYPES[BIZ_TYPES.length - 1];
-  const B = () => state.biz;
-  const liveBiz = () => state.bizTx;
+  // Varios negocios: la lista es como la de grupos; openBizId es el que estás viendo
+  let openBizId = null;
+  const bizById = (id) => state.bizs.find((b) => b.id === id);
+  const B = () => bizById(openBizId) || null;
+  const liveBiz = () => (B() ? state.bizTx.filter((t) => t.bizId === B().id) : []);
   // con "todo junto", ventas y costos aparecen en tus movimientos personales
   function bizPersonalTx() {
-    if (!B() || B().mode !== 'junto') return [];
-    return liveBiz().filter((t) => t.type !== 'retiro').map((t) => ({
+    const junto = new Set(state.bizs.filter((b) => b.mode === 'junto').map((b) => b.id));
+    if (!junto.size) return [];
+    return state.bizTx.filter((t) => junto.has(t.bizId) && t.type !== 'retiro').map((t) => ({
       id: `b:${t.id}`, date: t.date, amount: t.amount, type: t.type === 'venta' ? 'ingreso' : 'gasto',
       merchant: t.type === 'venta' ? bizSaleName(t) : t.cat || 'Costo del negocio', note: t.note || '',
-      cat: t.type === 'venta' ? 'inc' : 'biz', source: B().name, virtual: 'biz', created: t.created || 0,
+      cat: t.type === 'venta' ? 'inc' : 'biz', source: (bizById(t.bizId) || {}).name || 'Negocio', virtual: 'biz', created: t.created || 0,
     }));
   }
-  const bizItem = (id) => B() && B().items.find((i) => i.id === id);
-  function bizSaleName(t) { const it = bizItem(t.itemId); const n = it ? it.name : t.desc || 'Venta'; return t.qty > 1 ? `${n} ×${t.qty}` : n; }
+  const bizItem = (id, b = B()) => b && (b.items || []).find((i) => i.id === id);
+  function bizSaleName(t) { const it = bizItem(t.itemId, bizById(t.bizId)); const n = it ? it.name : t.desc || 'Venta'; return t.qty > 1 ? `${n} ×${t.qty}` : n; }
 
   // asistente
   let wiz = null;
-  function openWizard() {
-    const b = B();
+  function openWizard(isNew) {
+    const b = isNew ? null : B();
     wiz = b
       ? { step: 0, edit: true, name: b.name, type: b.type, items: b.items.map((i) => ({ ...i })), costs: b.costCats.slice(), allCosts: [...new Set(b.costCats.concat(bizType(b.type).costs))], goal: b.goal || 0, mode: b.mode, touchedItems: true }
       : { step: 0, edit: false, name: '', type: null, items: [], costs: [], allCosts: [], goal: 0, mode: 'separado', touchedItems: false };
@@ -1552,8 +1677,9 @@
       return { id: prev.id || uid(), name: r.querySelector('.nm').value.trim(), price: pesos(r.querySelector('.pr').value) };
     });
   }
-  $('#biz-start').addEventListener('click', openWizard);
-  $('#biz-edit').addEventListener('click', openWizard);
+  $('#biz-start').addEventListener('click', () => openWizard(true));
+  $('#biz-new').addEventListener('click', () => openWizard(true));
+  $('#biz-edit').addEventListener('click', () => openWizard(false));
   $('#wiz-close').addEventListener('click', () => { $('#biz-wizard').classList.add('hidden'); wiz = null; });
   $('#wiz-types').addEventListener('click', (e) => {
     const b = e.target.closest('[data-t]'); if (!b) return;
@@ -1581,12 +1707,14 @@
     const snap = snapshot();
     const items = wiz.items.filter((i) => i.name);
     const costCats = wiz.costs.length ? wiz.costs : ['Otros'];
-    state.biz = touch({ ...(B() || { created: dayKey() }), name: wiz.name, type: wiz.type, items, costCats, goal: wiz.goal, mode: wiz.mode });
+    const fields = { name: wiz.name, type: wiz.type, items, costCats, goal: wiz.goal, mode: wiz.mode };
+    if (wiz.edit && B()) touch(Object.assign(B(), fields));
+    else { const nb = touch({ id: uid(), created: dayKey(), ...fields }); state.bizs.push(nb); openBizId = nb.id; bper = 0; }
     save();
     $('#biz-wizard').classList.add('hidden');
     const edited = wiz.edit; wiz = null;
     renderAll(); showTab('biz');
-    toast(edited ? 'Negocio actualizado' : `¡${state.biz.name} está listo! Toca un producto para registrar una venta`, edited ? snap : null);
+    toast(edited ? 'Negocio actualizado' : `¡${B().name} está listo! Toca un producto para registrar una venta`, edited ? snap : null);
   });
 
   // panel
@@ -1595,12 +1723,55 @@
   $('#bper-next').addEventListener('click', () => { if (bper < 0) { bper++; renderBiz(); } });
   function bizMonth(off) { const t = new Date(); const s = new Date(t.getFullYear(), t.getMonth() + off, 1); const e = new Date(s.getFullYear(), s.getMonth() + 1, 0); return { start: dayKey(s), end: dayKey(e), startD: s }; }
   function bizBalance() { return liveBiz().reduce((s, t) => s + (t.type === 'venta' ? t.amount : -t.amount), 0); }
+  function renderBizList() {
+    const has = state.bizs.length > 0;
+    $('#biz-empty').classList.toggle('hidden', has);
+    $('#biz-home').classList.toggle('hidden', !has);
+    if (!has) return;
+    const m = bizMonth(0);
+    $('#biz-cards').innerHTML = state.bizs.map((b) => {
+      const tx = state.bizTx.filter((t) => t.bizId === b.id && t.date >= m.start && t.date <= m.end);
+      const V = tx.filter((t) => t.type === 'venta').reduce((a, t) => a + t.amount, 0), C = tx.filter((t) => t.type === 'costo').reduce((a, t) => a + t.amount, 0);
+      return `<div class="card group-card biz-card" data-b="${b.id}"><div class="biz-ic sm"><svg viewBox="0 0 24 24"><path d="M3 9l1.5-5h15L21 9M3 9h18M3 9v1.5a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0V9M5 13v7h14v-7M10 20v-4h4v4"/></svg></div>
+        <div class="t"><b>${esc(b.name)}</b><span>${esc(bizType(b.type).name)} · este mes ${money(V - C)} de ganancia</span></div>
+        <button class="more" data-bmenu="${b.id}" aria-label="Opciones de ${esc(b.name)}">⋯</button></div>`;
+    }).join('');
+  }
+  function bizMenu(id) {
+    const b = bizById(id); if (!b) return;
+    $('#bm-h').textContent = b.name;
+    $('#biz-menu').dataset.id = id;
+    $('#biz-menu').showModal();
+  }
+  // mantener presionado (o el botón ⋯) abre editar / borrar
+  let pressT = null, pressed = false;
+  $('#biz-cards').addEventListener('pointerdown', (e) => { const c = e.target.closest('[data-b]'); if (!c || e.target.closest('[data-bmenu]')) return; pressed = false; pressT = setTimeout(() => { pressed = true; if (navigator.vibrate) navigator.vibrate(30); bizMenu(c.dataset.b); }, 500); });
+  ['pointerup', 'pointerleave', 'pointercancel', 'pointermove'].forEach((ev) => $('#biz-cards').addEventListener(ev, (e) => { if (ev === 'pointermove' && Math.abs(e.movementY) < 4) return; clearTimeout(pressT); }));
+  $('#biz-cards').addEventListener('contextmenu', (e) => { if (e.target.closest('[data-b]')) e.preventDefault(); });
+  $('#biz-cards').addEventListener('click', (e) => {
+    const mb = e.target.closest('[data-bmenu]'); if (mb) { bizMenu(mb.dataset.bmenu); return; }
+    const c = e.target.closest('[data-b]'); if (!c || pressed) { pressed = false; return; }
+    openBizId = c.dataset.b; bper = 0; renderBiz(); window.scrollTo(0, 0);
+  });
+  $('#biz-back').addEventListener('click', () => { openBizId = null; renderBiz(); });
+  $('#bm-edit').addEventListener('click', () => { openBizId = $('#biz-menu').dataset.id; $('#biz-menu').close(); renderBiz(); openWizard(false); });
+  $('#bm-del').addEventListener('click', () => {
+    const id = $('#biz-menu').dataset.id, b = bizById(id); if (!b) return;
+    const n = state.bizTx.filter((t) => t.bizId === id).length;
+    if (!confirm(`¿Borrar "${b.name}"${n ? ` y sus ${n} movimientos` : ''}? Los retiros que ya pasaste a tus finanzas personales se mantienen.`)) return;
+    const snap = snapshot();
+    state.bizTx.filter((t) => t.bizId === id).forEach((t) => markDeleted(t.id));
+    state.bizTx = state.bizTx.filter((t) => t.bizId !== id);
+    state.bizs = state.bizs.filter((x) => x.id !== id); markDeleted(id);
+    if (openBizId === id) openBizId = null;
+    save(); $('#biz-menu').close(); renderAll(); toast('Negocio borrado', snap);
+  });
   function renderBiz() {
     const b = B();
-    $('#biz-empty').classList.toggle('hidden', !!b);
     $('#biz-view').classList.toggle('hidden', !b);
     if (tab === 'biz') $('#fab').classList.toggle('hidden', !b);
-    if (!b) return;
+    if (!b) { renderBizList(); return; }
+    $('#biz-empty').classList.add('hidden'); $('#biz-home').classList.add('hidden');
     $('#biz-name').textContent = b.name;
     $('#biz-type').textContent = `${bizType(b.type).name} · ${b.mode === 'junto' ? 'finanzas junto a las tuyas' : 'finanzas separadas'}`;
     const m = bizMonth(bper);
@@ -1646,7 +1817,7 @@
     const it = bizItem(b.dataset.q); if (!it) return;
     if (!it.price) { openSale(null, it.id); return; }
     const snap = snapshot();
-    state.bizTx.push({ id: uid(), type: 'venta', itemId: it.id, desc: it.name, qty: 1, price: it.price, amount: it.price, method: B().lastMethod || 'Efectivo', date: dayKey(), note: '', created: Date.now(), u: Date.now() });
+    state.bizTx.push({ id: uid(), bizId: B().id, type: 'venta', itemId: it.id, desc: it.name, qty: 1, price: it.price, amount: it.price, method: B().lastMethod || 'Efectivo', date: dayKey(), note: '', created: Date.now(), u: Date.now() });
     save(); renderBiz(); renderHome();
     b.classList.add('pulse'); setTimeout(() => b.classList.remove('pulse'), 400);
     toast(`Venta: ${it.name} ${money(it.price)}`, snap);
@@ -1695,7 +1866,7 @@
     const desc = it ? it.name : $('#sale-desc').value.trim() || 'Venta';
     const snap = snapshot();
     const data = { type: 'venta', itemId: saleItem, desc, qty, price, amount: price * qty, method: saleMethod, date: $('#sale-date').value || dayKey(), note: $('#sale-note').value.trim() };
-    if (saleEditing) touch(Object.assign(saleEditing, data)); else state.bizTx.push({ id: uid(), created: Date.now(), u: Date.now(), ...data });
+    if (saleEditing) touch(Object.assign(saleEditing, data)); else state.bizTx.push({ id: uid(), bizId: B().id, created: Date.now(), u: Date.now(), ...data });
     B().lastMethod = saleMethod;
     save(); renderBiz(); renderHome(); renderList();
     toast(saleEditing ? 'Venta actualizada' : `Venta de ${money(price * qty)} registrada`, snap);
@@ -1731,7 +1902,7 @@
     if (!amount) { e.preventDefault(); $('#cost-amount').focus(); return; }
     const snap = snapshot();
     const data = { type: 'costo', amount, cat: costCat, date: $('#cost-date').value || dayKey(), note: $('#cost-note').value.trim() };
-    if (costEditing) touch(Object.assign(costEditing, data)); else state.bizTx.push({ id: uid(), created: Date.now(), u: Date.now(), ...data });
+    if (costEditing) touch(Object.assign(costEditing, data)); else state.bizTx.push({ id: uid(), bizId: B().id, created: Date.now(), u: Date.now(), ...data });
     save(); renderBiz(); renderHome(); renderList();
     toast(costEditing ? 'Costo actualizado' : `Costo de ${money(amount)} registrado`, snap);
   });
@@ -1760,7 +1931,7 @@
       if (p) touch(Object.assign(p, { amount, date }));
     } else {
       const id = uid();
-      state.bizTx.push({ id, type: 'retiro', amount, date, created: Date.now(), u: Date.now() });
+      state.bizTx.push({ id, bizId: B().id, type: 'retiro', amount, date, created: Date.now(), u: Date.now() });
       const p = addTx({ amount, type: 'ingreso', merchant: `Retiro de ${B().name}`, cat: 'inc', date }, 'negocio');
       p.bizRef = id;
     }
@@ -1770,6 +1941,7 @@
   $('#wd-del').addEventListener('click', () => deleteBizTx(wdEditing, '#wd-sheet'));
   function openBizTx(id) {
     const t = state.bizTx.find((x) => x.id === id); if (!t) return;
+    if (t.bizId && t.bizId !== openBizId) { openBizId = t.bizId; renderBiz(); }
     if (t.type === 'venta') openSale(t); else if (t.type === 'costo') openCost(t); else openWithdraw(t);
   }
   $('#fab').addEventListener('click', (e) => {
@@ -1861,10 +2033,10 @@
     }
     $('#cats').innerHTML = head + rows.map((id) => {
       const ct = catOf(id), v = by[id] || 0, bud = b[id] || 0;
-      if (!bud) return `<div class="cat-row"><span class="dot" style="background:${ct.color}"></span><div class="nm">${esc(ct.name)}<div class="bar"><i style="width:${v / maxNoBudget * 100}%;background:${ct.color}"></i></div></div><div class="amt">${money(v)}<small>${spent ? Math.round(v / spent * 100) : 0} % · sin presupuesto</small></div></div>`;
+      if (!bud) return `<div class="cat-row">${dotOf(ct)}<div class="nm">${esc(ct.name)}<div class="bar"><i style="width:${v / maxNoBudget * 100}%;background:${ct.color}"></i></div></div><div class="amt">${money(v)}<small>${spent ? Math.round(v / spent * 100) : 0} % · sin presupuesto</small></div></div>`;
       const p = v / bud, left = bud - v;
       const cls = p >= 1 ? 'over' : p >= 0.8 ? 'warn' : '';
-      return `<div class="cat-row" data-bcat="${id}"><span class="dot" style="background:${ct.color}"></span><div class="nm">${esc(ct.name)}<div class="bar ${cls}"><i style="width:${Math.min(100, p * 100)}%"></i>${!pr.closed ? `<em style="left:${pr.frac * 100}%"></em>` : ''}</div></div>
+      return `<div class="cat-row" data-bcat="${id}">${dotOf(ct)}<div class="nm">${esc(ct.name)}<div class="bar ${cls}"><i style="width:${Math.min(100, p * 100)}%"></i>${!pr.closed ? `<em style="left:${pr.frac * 100}%"></em>` : ''}</div></div>
         <div class="amt">${money(v)}<small class="${left < 0 ? 'neg' : ''}">${left >= 0 ? `quedan ${money(left)}` : `${money(-left)} de más`} · de ${short(bud)}</small></div></div>`;
     }).join('');
     const bs = $('#budget-start'); if (bs) bs.addEventListener('click', openBudgets);
@@ -1911,7 +2083,7 @@
     const b = state.budgets || {};
     $('#budget-rows').innerHTML = state.cats.map((ct) => {
       const avg = avgSpend(ct.id);
-      return `<div class="budget-row" data-cat="${ct.id}"><span class="dot" style="background:${ct.color}"></span><div class="bn">${esc(ct.name)}${avg ? `<small>promedio ${money(avg)}</small>` : ''}</div><input inputmode="numeric" placeholder="Sin límite" value="${b[ct.id] ? b[ct.id].toLocaleString('es-CL') : ''}"></div>`;
+      return `<div class="budget-row" data-cat="${ct.id}">${dotOf(ct)}<div class="bn">${esc(ct.name)}${avg ? `<small>promedio ${money(avg)}</small>` : ''}</div><input inputmode="numeric" placeholder="Sin límite" value="${b[ct.id] ? b[ct.id].toLocaleString('es-CL') : ''}"></div>`;
     }).join('');
     $$('#budget-rows input').forEach((el) => { moneyInput(el); el.addEventListener('input', budgetTotalLine); });
     budgetTotalLine();
@@ -1983,14 +2155,14 @@
       ${T ? `<div><span>Presupuesto</span><b>${money(T)}</b></div>` : ''}
       ${proj ? `<div><span>Proyección a fin de mes</span><b class="${T && projT > T ? 'neg' : ''}">${money(projT)}</b></div>` : ''}
     </div>`;
-    if (top.length) h += `<h3 class="an-h">Dónde gastas más</h3>` + top.map(([id, v]) => `<div class="an-top"><span class="dot" style="background:${catOf(id).color}"></span><span>${esc(catOf(id).name)}</span><b>${spent ? Math.round(v / spent * 100) : 0} %</b><span class="muted">${money(v)}</span></div>`).join('');
+    if (top.length) h += `<h3 class="an-h">Dónde gastas más</h3>` + top.map(([id, v]) => `<div class="an-top">${dotOf(catOf(id))}<span>${esc(catOf(id).name)}</span><b>${spent ? Math.round(v / spent * 100) : 0} %</b><span class="muted">${money(v)}</span></div>`).join('');
     if (rows.length) {
       h += `<h3 class="an-h">Por categoría${proj ? ' <span class="small muted">(proyección al cierre)</span>' : ''}</h3>`;
       h += rows.map((r) => {
         const ct = catOf(r.id);
         const vsPrev = prevAvg[r.id] ? Math.round(((proj ? r.est : r.v) - prevAvg[r.id]) / prevAvg[r.id] * 100) : null;
         const status = r.bud ? (r.diff > 0 ? `<span class="neg">${money(r.diff)} sobre</span>` : `<span class="pos">${money(-r.diff)} bajo</span>`) : '<span class="muted">sin presupuesto</span>';
-        return `<div class="an-cat"><div class="an-cat-top"><span class="dot" style="background:${ct.color}"></span><b>${esc(ct.name)}</b><span class="an-amt">${money(proj ? r.est : r.v)}${r.bud ? ` <small>/ ${money(r.bud)}</small>` : ''}</span></div>
+        return `<div class="an-cat"><div class="an-cat-top">${dotOf(ct)}<b>${esc(ct.name)}</b><span class="an-amt">${money(proj ? r.est : r.v)}${r.bud ? ` <small>/ ${money(r.bud)}</small>` : ''}</span></div>
           <div class="an-cat-sub">${status}${vsPrev != null && Math.abs(vsPrev) >= 5 ? ` · ${vsPrev > 0 ? '▲' : '▼'} ${Math.abs(vsPrev)} % vs tu promedio` : ''}</div></div>`;
       }).join('');
     }
@@ -2134,8 +2306,10 @@
       if (ev === 'SIGNED_OUT' && user) { user = null; renderAll(); }
     });
     renderAll();
-    if (user) { await syncNow(); await refreshGroups(); }
+    if (user) { await syncNow(); await refreshGroups(); enablePush(true); }
     handleJoinParam();
+    const gq = new URLSearchParams(location.search).get('grupo');
+    if (gq) { history.replaceState(null, '', location.pathname); if (groupById(gq)) { openGroupId = gq; showTab('shared'); } }
   })();
   setInterval(() => { if (user && !document.hidden && tab === 'shared') refreshGroups(); }, 30000);
   if (!S().onboarded && !api) openOnboarding();
