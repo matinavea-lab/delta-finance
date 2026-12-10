@@ -3,6 +3,10 @@
   const APP = 'Novedades de Phinance';
   const SEEN = 'delta-news-seen';
   const NEWS = [
+    { id: '2026-12-10', title: 'Ícono nuevo para Phinance', items: [
+      ['Nuevo diseño', 'El clasto entre líneas de foliación ahora lleva arriba un símbolo de lo que hace la app.'],
+      ['Ícono en tu pantalla de inicio', 'Para verlo, borra el ícono antiguo (tus datos no se borran) y vuelve a agregarlo desde Safari: Compartir → Agregar a Inicio.'],
+    ] },
     { id: '2026-12-09c', title: 'Delta Finance ahora se llama Phinance', items: [
       ['Nuevo nombre, misma app', 'Tus datos, tu cuenta y tu link siguen iguales. Solo cambian el nombre y el ícono, ahora con el clasto φ.'],
       ['Ícono en tu pantalla de inicio', 'Para ver el nombre y el ícono nuevos, borra el ícono antiguo (no se borran tus datos) y vuelve a agregarlo desde Safari: Compartir → Agregar a Inicio.'],
