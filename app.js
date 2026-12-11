@@ -349,7 +349,7 @@
   $('#toast-undo').addEventListener('click', () => { if (undoSnap) { state = JSON.parse(undoSnap); save(); renderAll(); } $('#toast').classList.remove('show'); });
 
   // ---------- Pestañas ----------
-  const TITLES = { home: 'Inicio', list: 'Movimientos', shared: 'Compartidos', biz: 'Negocio', settings: 'Ajustes' };
+  const TITLES = { home: 'Inicio', list: 'Movimientos', shared: 'Compartidos', biz: 'Negocio', settings: 'Perfil' };
   let tab = 'home';
   function showTab(t) {
     tab = t;
@@ -719,7 +719,16 @@
     if (supportCfg) { put(supportCfg); return; }
     fetch('https://matinavea-lab.github.io/apoyo.json', { cache: 'no-cache' }).then((r) => r.json()).then((j) => { supportCfg = j; put(j); }).catch(() => {});
   }
+  // botón de perfil (inicial) y cabecera de la página de perfil
+  function renderMe() {
+    const nm = (S().name || (user && user.name) || '').trim();
+    const ini = nm ? nm.split(/\s+/).slice(0, 2).map((w) => w[0].toUpperCase()).join('') : '';
+    const b = $('#me-ini'); if (b) b.innerHTML = ini ? esc(ini) : '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6"/></svg>';
+    const h = $('#pf-hero'); if (!h) return;
+    h.innerHTML = `<span class="pf-av">${ini ? esc(ini) : '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.6 7-5.6s6.2 2 7 5.6"/></svg>'}</span><div><b>${esc(nm || 'Tu perfil')}</b><span>${user ? esc(user.email) + ' · cuenta de matinavea-lab' : 'Sin cuenta · tus datos están solo en este teléfono'}</span></div>`;
+  }
   function renderSettings() {
+    renderMe();
     renderAccount();
     applySupport();
     renderLegacy();
@@ -1621,6 +1630,7 @@
     return new Date(ms).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' });
   }
   function renderAccount() {
+    renderMe();
     const box = $('#account-card');
     if (!api) { box.innerHTML = `<div class="set-row"><label for="acc-name">Tu nombre</label><input id="acc-name" value="${esc(S().name)}" placeholder="Opcional" style="text-align:right"></div><p class="small muted" style="margin:8px 2px 0">Las cuentas y el respaldo en la nube llegan pronto. Mientras, tus datos quedan en este teléfono; puedes exportar un respaldo abajo.</p>`; }
     else if (!user) { box.innerHTML = `<p class="small muted" style="margin:2px 2px 10px">Crea una cuenta para respaldar tus datos, usarlos en otro teléfono y compartir gastos en grupos.</p><div class="row-btns" style="margin-top:0"><button class="btn primary" data-auth="signup">Crear cuenta</button><button class="btn" data-auth="login">Iniciar sesión</button></div>`; }
@@ -1652,7 +1662,7 @@
       });
     }
     const nm = $('#acc-name');
-    if (nm) nm.addEventListener('change', () => { S().name = nm.value.trim(); save(); });
+    if (nm) nm.addEventListener('change', () => { S().name = nm.value.trim(); save(); renderMe(); });
     $('#del-account-row').classList.toggle('hidden', !(api && user));
   }
 
@@ -2656,7 +2666,7 @@
         <button class="link" id="ob-skip" style="margin-top:14px">Seguir sin cuenta por ahora</button>`;
       next = null;
     }
-    if (obCur === 'nombre') body = `${user ? '' : hero}<h2>${user ? `¡Listo${S().name || user.name ? ', ' + esc(S().name || user.name) : ''}!` : 'Bienvenido a Phinance'}</h2><p class="ob-p">Te haré tres preguntas para armar tu mes. Puedes cambiar todo después en Ajustes.</p>
+    if (obCur === 'nombre') body = `${user ? '' : hero}<h2>${user ? `¡Listo${S().name || user.name ? ', ' + esc(S().name || user.name) : ''}!` : 'Bienvenido a Phinance'}</h2><p class="ob-p">Te haré tres preguntas para armar tu mes. Puedes cambiar todo después en Perfil.</p>
       <label class="field"><span>¿Cómo te llamas?</span><input id="ob-name" autocomplete="given-name" placeholder="Así te verán en los grupos" value="${esc(S().name || (user && user.name) || '')}"></label>`;
     if (obCur === 'ingresos') body = `<h2>Tus ingresos</h2><p class="ob-p">El mes de Phinance va de un día de pago al siguiente, así sabes cuánto te queda hasta el próximo sueldo.</p>
       <label class="field"><span>Sueldo mensual (opcional)</span><input id="ob-salary" inputmode="numeric" placeholder="$0" value="${S().salary ? S().salary.toLocaleString('es-CL') : ''}"></label>
@@ -2682,7 +2692,7 @@
         if (lim) { S().limits.month = lim; S().limits.week = Math.round(lim / 4.3 / 1000) * 1000; S().limits.day = Math.round(lim / 30 / 500) * 500; }
         S().onboarded = true; save();
         $('#onboard').classList.add('hidden'); renderAll();
-        toast(lim ? 'Límites listos: puedes ajustarlos en Ajustes' : `¡Listo${S().name ? ', ' + S().name : ''}! Registra tu primer gasto con el +`);
+        toast(lim ? 'Límites listos: puedes ajustarlos en tu Perfil' : `¡Listo${S().name ? ', ' + S().name : ''}! Registra tu primer gasto con el +`);
         return;
       }
       save(); obGo(1);

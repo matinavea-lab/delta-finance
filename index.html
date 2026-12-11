@@ -18,7 +18,7 @@
 <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="icons/splash-828x1792.png?v=4">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=4">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=22">
+<link rel="stylesheet" href="style.css?v=23">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -34,7 +34,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 <header class="top">
   <h1 id="title">Inicio</h1>
   <button id="btn-sync" class="round hidden" aria-label="Sincronizando"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4"/></svg></button>
-  <button id="btn-settings" class="round" aria-label="Ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button id="btn-settings" class="round avatar-btn" aria-label="Perfil"><span id="me-ini">·</span></button>
   <button id="btn-paste" class="round" aria-label="Pegar notificación o correo">
     <svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2.5"/><path d="M9 4.5h6M9 10h6M9 14h4"/></svg>
   </button>
@@ -131,10 +131,12 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
     </div>
   </section>
 
-  <!-- AJUSTES -->
+  <!-- PERFIL -->
   <section id="tab-settings" class="tab">
-    <div class="sec"><h3>Cuenta</h3></div>
+    <div class="pf-hero" id="pf-hero"></div>
+    <h2 class="grp">Cuenta</h2>
     <div class="card" id="account-card"></div>
+    <h2 class="grp">Preferencias</h2>
     <div class="sec"><h3>Ingresos</h3></div>
     <div class="card">
       <div class="set-row"><label for="s-salary">Sueldo mensual</label><input id="s-salary" inputmode="numeric" placeholder="$0"></div>
@@ -180,10 +182,12 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       </ol>
       <p>El registro 100 % automático (sin pegar) llegará con las cuentas: el atajo enviará el gasto directo a tu cuenta.</p>
     </details>
-    <div class="sec"><h3>Apoya el proyecto</h3></div>
-    <div class="card"><p class="small muted" style="margin:2px 2px 0">Phinance es gratis y sin publicidad. Si te sirve, cuéntalo en una opinión o ayuda a mantenerla.</p>
-      <div class="row-btns"><a class="btn" href="https://matinavea-lab.github.io/apps/delta-finance/#opiniones" target="_blank" rel="noopener">Dejar una opinión</a><a class="btn primary hidden" data-donate target="_blank" rel="noopener">Aportar</a></div></div>
-    <div class="sec"><h3>Privacidad</h3></div>
+    <h2 class="grp">Tema</h2>
+    <div class="card">
+      <div class="set-row"><label>Tema</label><div class="seg" id="s-theme" style="width:210px"><button data-t="auto">Auto</button><button data-t="light">Claro</button><button data-t="dark">Oscuro</button></div></div>
+    </div>
+    <h2 class="grp">Privacidad y seguridad</h2>
+    <div class="sec"><h3>Quién ve tus datos</h3></div>
     <details class="card howto">
       <summary>Quién puede ver tus datos</summary>
       <ul>
@@ -199,13 +203,18 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <div class="set-row hidden" id="del-account-row"><label>Cuenta y respaldo en la nube</label><button class="btn danger" id="del-account">Borrar mi cuenta</button></div>
       <div class="set-row"><label>Datos de este teléfono</label><button class="btn danger" id="del-local">Borrar</button></div>
     </div>
-    <div class="sec"><h3>App</h3></div>
+    <h2 class="grp">Datos y respaldo</h2>
     <div class="card">
-      <div class="set-row"><label>Tema</label><div class="seg" id="s-theme" style="width:210px"><button data-t="auto">Auto</button><button data-t="light">Claro</button><button data-t="dark">Oscuro</button></div></div>
-      <div class="set-row"><label>Novedades de la app</label><button class="btn" id="s-news">Ver</button></div>
-      <div class="set-row"><label>Respaldo</label><span style="display:flex;gap:6px"><button class="btn" id="exp">Exportar</button><button class="btn" id="imp">Importar</button></span></div>
+      <div class="set-row"><label>Respaldo en un archivo</label><span style="display:flex;gap:6px"><button class="btn" id="exp">Exportar</button><button class="btn" id="imp">Importar</button></span></div>
       <input type="file" id="imp-file" accept="application/json" hidden>
     </div>
+    <h2 class="grp">Acerca de Phinance</h2>
+    <div class="card">
+      <div class="set-row"><label>Novedades de la app</label><button class="btn" id="s-news">Ver</button></div>
+    </div>
+    <div class="sec"><h3>Apoya el proyecto</h3></div>
+    <div class="card"><p class="small muted" style="margin:2px 2px 0">Phinance es gratis y sin publicidad. Si te sirve, cuéntalo en una opinión o ayuda a mantenerla.</p>
+      <div class="row-btns"><a class="btn" href="https://matinavea-lab.github.io/apps/delta-finance/#opiniones" target="_blank" rel="noopener">Dejar una opinión</a><a class="btn primary hidden" data-donate target="_blank" rel="noopener">Aportar</a></div></div>
     <p class="small muted" style="text-align:center;margin:18px 0">Phinance · matinavea-lab</p>
   </section>
 </main>
@@ -522,8 +531,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
 <script src="config.js?v=19"></script>
 <script src="vendor/supabase.js?v=19" defer></script>
-<script src="news.js?v=4" defer></script>
-<script src="app.js?v=24" defer></script>
+<script src="news.js?v=5" defer></script>
+<script src="app.js?v=25" defer></script>
 <script>addEventListener('load',function(){setTimeout(function(){var s=document.getElementById('splash');if(s){s.classList.add('out');setTimeout(function(){s.remove()},500)}},300)});</script>
 </body>
 </html>

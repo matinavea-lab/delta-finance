@@ -3,6 +3,10 @@
   const APP = 'Novedades de Phinance';
   const SEEN = 'delta-news-seen';
   const NEWS = [
+    { id: '2026-12-11b', title: 'Ajustes ahora es Perfil', items: [
+      ['Tu perfil arriba a la derecha', 'Donde estaba la ruedita ahora aparece tu inicial. Ahí está todo lo que antes era Ajustes.'],
+      ['Más ordenado', 'Secciones claras: Cuenta, Preferencias, Tema, Privacidad y seguridad, Datos y respaldo, y Acerca de Phinance.'],
+    ] },
     { id: '2026-12-10', title: 'Ícono nuevo para Phinance', items: [
       ['Nuevo diseño', 'El clasto entre líneas de foliación ahora lleva arriba un símbolo de lo que hace la app.'],
       ['Ícono en tu pantalla de inicio', 'Para verlo, borra el ícono antiguo (tus datos no se borran) y vuelve a agregarlo desde Safari: Compartir → Agregar a Inicio.'],

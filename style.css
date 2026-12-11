@@ -474,3 +474,14 @@ b, strong { font-weight: 600; }
 .bill-due:first-child { border-top: 0; }
 .btn.wa { background: #1FA855; color: #fff; }
 .bill-person .btn, .bill-due .btn { display: inline-flex; align-items: center; justify-content: center; line-height: 1.2; }
+
+/* Perfil */
+.avatar-btn #me-ini { font-weight: 700; font-size: 15px; letter-spacing: .02em; display: grid; place-items: center; }
+.avatar-btn svg, .pf-av svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.pf-hero { display: flex; align-items: center; gap: 14px; padding: 6px 4px 4px; }
+.pf-av { width: 64px; height: 64px; border-radius: 50%; background: var(--active); color: var(--on-active); display: grid; place-items: center; font-size: 24px; font-weight: 700; flex: none; }
+.pf-hero div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pf-hero b { font-size: 20px; }
+.pf-hero span:not(.pf-av) { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+h2.grp { font-size: 22px; font-weight: 700; margin: 34px 4px 2px; }
+h2.grp + .sec { margin-top: 10px; }
