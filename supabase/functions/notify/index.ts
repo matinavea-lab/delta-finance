@@ -1,5 +1,5 @@
 // Phinance y Sigma Fit — función de avisos push:
-// gastos compartidos (Phinance), comunidad (Sigma) y avisos programados del pomodoro (Deltask).
+// gastos compartidos (Phinance), comunidad (Sigma), avisos programados y proyectos colaborativos (Deltask).
 // Funciona con la sesión de quien llama (sin clave de administrador): las reglas RLS y la
 // función push_targets() de la base de datos deciden qué puede ver.
 // Secretos necesarios: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:tu-correo).
@@ -102,6 +102,28 @@ Reglas:
       let sent = 0;
       for (const s of subs) {
         try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } }, JSON.stringify({ title: "Sigma Fit", body, tag: `${kind}-${ref || user.id}`, url: kind === "follow" ? `./?perfil=${user.id}` : `./?comunidad=1` }), { TTL: 86400 }); sent++; }
+        catch (err) { const x = err as { statusCode?: number }; if (x.statusCode === 404 || x.statusCode === 410) await db.rpc("drop_push", { sid: s.sub_id }); }
+      }
+      return json({ sent });
+    }
+
+    // ---- Deltask: proyectos colaborativos (asignación, tarea lista, comentario) ----
+    if (payload.type === "collab") {
+      const { task_id, kind, text } = payload;
+      const { data: t } = await db.from("collab_tasks").select("id, project_id, title").eq("id", task_id).maybeSingle();
+      if (!t) return fail("Tarea no encontrada o no eres parte del proyecto", 404);
+      const { data: p } = await db.from("collab_projects").select("name").eq("id", t.project_id).maybeSingle();
+      const { data: me } = await db.from("collab_members").select("name").eq("project_id", t.project_id).eq("user_id", user.id).maybeSingle();
+      const { data: subs, error: se } = await db.rpc("collab_targets", { tid: t.id, kind });
+      if (se) return fail(`No pude leer los teléfonos: ${se.message}`, 500);
+      if (!subs?.length) return json({ sent: 0 });
+      const who = me?.name || "Alguien", tt = `«${t.title}»`;
+      const body = kind === "assigned" ? `${who} te asignó ${tt}`
+        : kind === "done" ? `${who} terminó ${tt}`
+        : `${who} comentó ${tt}${text ? `: ${String(text).slice(0, 80)}` : ""}`;
+      let sent = 0;
+      for (const s of subs) {
+        try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth_key } }, JSON.stringify({ title: p?.name || "Deltask", body, tag: `collab-${t.id}-${kind}`, url: `./?proyecto=${t.project_id}&tarea=${t.id}` }), { TTL: 86400 }); sent++; }
         catch (err) { const x = err as { statusCode?: number }; if (x.statusCode === 404 || x.statusCode === 410) await db.rpc("drop_push", { sid: s.sub_id }); }
       }
       return json({ sent });
