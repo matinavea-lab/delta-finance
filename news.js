@@ -3,6 +3,9 @@
   const APP = 'Novedades de Phinance';
   const SEEN = 'delta-news-seen';
   const NEWS = [
+    { id: '2026-12-11e', title: 'Una entrada con movimiento', items: [
+      ['Cizalle sinestral', 'Al abrir Phinance, las líneas de foliación se deslizan (las de arriba hacia la izquierda, las de abajo hacia la derecha) y el porfiroclasto rota, como en una zona de cizalle.'],
+    ] },
     { id: '2026-12-11b', title: 'Ajustes ahora es Perfil', items: [
       ['Tu perfil arriba a la derecha', 'Donde estaba la ruedita ahora aparece tu inicial. Ahí está todo lo que antes era Ajustes.'],
       ['Más ordenado', 'Secciones claras: Cuenta, Preferencias, Tema, Privacidad y seguridad, Datos y respaldo, y Acerca de Phinance.'],
