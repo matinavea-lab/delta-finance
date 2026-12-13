@@ -3,6 +3,14 @@
   const APP = 'Novedades de Phinance';
   const SEEN = 'delta-news-seen';
   const NEWS = [
+    { id: '2026-12-13', title: 'Tarjetas, bancos y cuotas', items: [
+      ['Tus medios de pago', 'En Perfil → Medios de pago agrega tus tarjetas de crédito y débito, efectivo o transferencia, con su banco.'],
+      ['Con qué pagaste', 'Al registrar un gasto eliges el medio de pago. Los gastos antiguos puedes asignarlos cuando quieras editándolos.'],
+      ['Compras en cuotas', 'Con tarjeta de crédito indica las cuotas (y el valor cuota si tiene interés). Cada mes cuenta solo la cuota de ese mes.'],
+      ['Día de facturación y cupo', 'Si los indicas en la tarjeta, las cuotas caen en el estado de cuenta correcto y ves tu cupo disponible aproximado.'],
+      ['Por banco y tarjeta', 'En Inicio ves cuánto gastaste con cada tarjeta y banco, y cuánto debes en cuotas. Toca una tarjeta para ver su detalle.'],
+      ['Al pegar la notificación', 'Phinance reconoce la tarjeta por los últimos 4 dígitos o el banco, y las cuotas si el texto las menciona.'],
+    ] },
     { id: '2026-12-11b', title: 'Ajustes ahora es Perfil', items: [
       ['Tu perfil arriba a la derecha', 'Donde estaba la ruedita ahora aparece tu inicial. Ahí está todo lo que antes era Ajustes.'],
       ['Más ordenado', 'Secciones claras: Cuenta, Preferencias, Tema, Privacidad y seguridad, Datos y respaldo, y Acerca de Phinance.'],

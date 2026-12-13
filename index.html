@@ -18,7 +18,7 @@
 <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="icons/splash-828x1792.png?v=4">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=4">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -56,6 +56,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
     <div class="card" id="cats"></div>
     <div class="card analysis-card" id="analysis"></div>
     <div id="bills-home"></div>
+    <div id="pm-home"></div>
     <div class="sec"><h3>Últimos movimientos</h3><button class="link" data-go="list">Ver todo</button></div>
     <div class="card list" id="recent"></div>
   </section>
@@ -159,6 +160,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <div class="set-row"><label for="s-partner">Nombre</label><input id="s-partner" placeholder="Opcional" style="text-align:right"></div>
       <div class="set-row"><label for="s-share">Mi parte de los gastos en conjunto</label><select id="s-share"></select></div>
     </div>
+    <div class="sec"><h3>Medios de pago</h3><button class="link" id="add-pm">Agregar</button></div>
+    <div class="card" id="pm-list"></div>
     <div class="sec"><h3>Gastos fijos</h3><button class="link" id="add-fixed">Agregar</button></div>
     <div class="card" id="fixed-list"></div>
     <div class="sec"><h3>Categorías</h3><button class="link" id="add-cat">Agregar</button></div>
@@ -241,6 +244,16 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
     <div class="two">
       <label class="field"><span>Fecha</span><input type="date" id="tx-date"></label>
       <label class="field"><span>Nota</span><input id="tx-note" autocomplete="off" placeholder="Opcional"></label>
+    </div>
+    <div id="tx-pm-wrap">
+      <div class="field"><span>Medio de pago</span><div class="chips pm-chips" id="tx-pms"></div></div>
+      <div id="tx-inst-wrap" class="hidden">
+        <div class="two">
+          <label class="field"><span>Cuotas</span><select id="tx-inst"><option value="1">Sin cuotas</option></select></label>
+          <label class="field hidden" id="tx-instamt-wrap"><span>Valor cuota (si tiene interés)</span><input id="tx-instamt" inputmode="numeric" placeholder="Opcional"></label>
+        </div>
+        <p class="small muted inst-hint" id="tx-inst-hint"></p>
+      </div>
     </div>
     <div id="tx-group-wrap" class="hidden">
       <label class="field"><span id="tx-group-lbl">¿Es un gasto compartido?</span><select id="tx-group"></select></label>
@@ -326,6 +339,42 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <button type="submit" class="btn primary" value="save">Guardar</button>
     </div>
   </form>
+</dialog>
+
+<!-- Medio de pago (tarjeta, cuenta o efectivo) -->
+<dialog id="pm-sheet" class="sheet">
+  <form method="dialog" class="sheet-in" id="pm-form">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2 id="pm-h">Medio de pago</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <div class="seg" id="pm-kind"><button type="button" data-k="credito">Crédito</button><button type="button" data-k="debito">Débito</button><button type="button" data-k="efectivo">Efectivo</button><button type="button" data-k="transfer">Transfer.</button></div>
+    <label class="field" id="pm-bank-wrap"><span>Banco o emisor</span><input id="pm-bank" list="pm-banks" placeholder="Ej. Banco de Chile" autocomplete="off"></label>
+    <datalist id="pm-banks"><option>Banco de Chile</option><option>BancoEstado</option><option>Santander</option><option>BCI</option><option>Scotiabank</option><option>Itaú</option><option>Banco Falabella</option><option>Banco Ripley</option><option>BICE</option><option>Security</option><option>Consorcio</option><option>Internacional</option><option>Coopeuch</option><option>Tenpo</option><option>Mercado Pago</option><option>MACH</option><option>CMR Falabella</option><option>Tarjeta Cencosud</option><option>Lider BCI</option></datalist>
+    <div class="two">
+      <label class="field"><span>Nombre</span><input id="pm-name" placeholder="Ej. Visa Signature" autocomplete="off"></label>
+      <label class="field" id="pm-last4-wrap"><span>Últimos 4 dígitos</span><input id="pm-last4" inputmode="numeric" maxlength="4" placeholder="Opcional"></label>
+    </div>
+    <div id="pm-credit">
+      <div class="two">
+        <label class="field"><span>Día de facturación</span><select id="pm-bill"></select></label>
+        <label class="field"><span>Cupo total</span><input id="pm-limit" inputmode="numeric" placeholder="Opcional"></label>
+      </div>
+      <p class="small muted">Con el día de facturación, cada cuota se cuenta en el estado de cuenta que corresponde. Sin él, desde el mes siguiente a la compra. Con el cupo verás cuánto te queda disponible.</p>
+    </div>
+    <p class="small muted">Los últimos 4 dígitos sirven para reconocer la tarjeta al pegar la notificación del banco. Nunca pongas el número completo.</p>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger hidden" id="pm-del">Borrar</button>
+      <button type="submit" class="btn primary" value="save">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Detalle de una tarjeta -->
+<dialog id="pmv-sheet" class="sheet">
+  <div class="sheet-in">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2 id="pmv-h"></h2><button class="x" aria-label="Cerrar" onclick="this.closest('dialog').close()">×</button></div>
+    <div id="pmv-body"></div>
+  </div>
 </dialog>
 
 <div id="onboard" class="ob hidden"><div class="ob-wrap" id="ob-body"></div></div>
@@ -531,8 +580,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
 <script src="config.js?v=19"></script>
 <script src="vendor/supabase.js?v=19" defer></script>
-<script src="news.js?v=8" defer></script>
-<script src="app.js?v=25" defer></script>
+<script src="news.js?v=9" defer></script>
+<script src="app.js?v=26" defer></script>
 <script>(function(){var t0=Date.now();function go(){setTimeout(function(){var s=document.getElementById('splash');if(s){s.classList.add('out');setTimeout(function(){s.remove()},450)}},Math.max(150,1400-(Date.now()-t0)))}if(document.readyState==='complete')go();else addEventListener('load',go)})();</script>
 </body>
 </html>

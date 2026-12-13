@@ -76,7 +76,7 @@
     alerts: {}, fixedDone: {}, deleted: {},
     groups: [], groupFixedDone: {},
     budgets: {}, budgetHist: {},
-    biz: null, bizs: [], bizTx: [], seenShared: {}, bills: [], payInfo: {},
+    biz: null, bizs: [], bizTx: [], seenShared: {}, bills: [], payInfo: {}, pms: [],
     meta: { updatedAt: 0, lastSync: 0 },
   });
   function migrate(p) {
@@ -172,7 +172,31 @@
   // lo que me corresponde de un movimiento
   const mine = (t) => t.shared ? Math.round(t.amount * (t.split ?? S().share) / 100) : t.amount;
   // Todos los movimientos personales: los propios + tu parte de los grupos + el negocio (si eliges "todo junto")
-  const allTx = () => state.tx.concat(groupTx(), bizPersonalTx());
+  const allTx = () => state.tx.flatMap(expandInst).concat(groupTx(), bizPersonalTx());
+
+  // ---------- Medios de pago y cuotas ----------
+  const PM_KINDS = { credito: 'Crédito', debito: 'Débito', efectivo: 'Efectivo', transfer: 'Transferencia' };
+  const pmById = (id) => state.pms.find((p) => p.id === id);
+  const pmLabel = (p) => p ? `${p.name || PM_KINDS[p.kind]}${p.last4 ? ' ••' + p.last4 : ''}` : '';
+  const isCredit = (p) => p && p.kind === 'credito';
+  // fecha en que se cobra la cuota k (1..n): con día de facturación, en cada estado de cuenta; si no, el mismo día de los meses siguientes
+  function cuotaDate(t, k) {
+    const [y, m, d] = t.date.split('-').map(Number), p = pmById(t.pm), bd = p && p.billDay;
+    if (bd) { const first = d <= bd ? m - 1 : m; const mm = first + k - 1; return dayKey(new Date(y, mm, Math.min(bd, daysIn(y + Math.floor(mm / 12), ((mm % 12) + 12) % 12)))); }
+    const mm = m - 1 + k; return dayKey(new Date(y, mm, Math.min(d, daysIn(y + Math.floor(mm / 12), ((mm % 12) + 12) % 12))));
+  }
+  const instEach = (t) => t.instAmt || Math.round(t.amount / t.inst);
+  // una compra en cuotas cuenta en cada mes solo la cuota que se paga ese mes
+  function expandInst(t) {
+    if (!(t.type === 'gasto' && t.inst >= 2)) return [t];
+    const n = t.inst, each = instEach(t), out = [];
+    for (let k = 1; k <= n; k++) {
+      const amt = t.instAmt ? each : k < n ? each : t.amount - each * (n - 1);
+      out.push({ ...t, id: `${t.id}#${k}`, parent: t.id, amount: amt, total: t.amount, date: cuotaDate(t, k), instK: k });
+    }
+    return out;
+  }
+  const pendingInst = (pmId) => { const today = dayKey(); return state.tx.filter((t) => t.inst >= 2 && t.type === 'gasto' && (!pmId || t.pm === pmId)).flatMap(expandInst).filter((c) => c.date > today); };
   const spentBetween = (a, b) => allTx().filter((t) => t.type === 'gasto' && inRange(t, a, b)).reduce((s, t) => s + mine(t), 0);
   const incomeBetween = (a, b) => allTx().filter((t) => t.type === 'ingreso' && inRange(t, a, b)).reduce((s, t) => s + t.amount, 0);
 
@@ -212,9 +236,10 @@
   }
   function findMerchant(ctx, direct = false) {
     let m;
+    ctx = ctx.replace(/(?:con\s+)?tarjeta\s+de\s+(?:cr[eé]dito|d[eé]bito)\s*(?:terminad[ao]\s*(?:en)?\s*\d{4})?|terminad[ao]\s*(?:en)?\s*\d{4}/gi, ' ');
     const pats = [
       /comercio\s*:?\s*([^\n]+)/i,
-      /\ben\s+(?!el\b|la\b|tu\b|su\b)([^\n]+)/i,
+      /\ben\s+(?!el\b|la\b|tu\b|su\b|\d)([^\n]+)/i,
       /transferencia\s+(?:a|para)\s+([^\n]+)/i,
       /\bde\s+([A-ZÁÉÍÓÚÑ][^\n]+)/,
       /\ba\s+([A-ZÁÉÍÓÚÑ][^\n]+)/,
@@ -250,9 +275,22 @@
       const after = text.slice(f.end, to), whole = text.slice(from, to);
       const type = INCOME_RE.test(whole) ? 'ingreso' : 'gasto';
       const merchant = findMerchant(after, true) || findMerchant(text.slice(from, f.idx)) || (type === 'ingreso' ? 'Ingreso' : 'Gasto');
-      out.push({ amount: f.amount, merchant, type, date: findDate(whole), cat: guessCat(merchant, type) });
+      const o = { amount: f.amount, merchant, type, date: findDate(whole), cat: guessCat(merchant, type) };
+      if (type === 'gasto') { const pm = findPm(whole); if (pm) o.pm = pm.id; const cu = whole.match(/(\d{1,2})\s*cuotas/i); if (cu && +cu[1] >= 2 && isCredit(pm)) o.inst = +cu[1]; }
+      out.push(o);
     });
     return out;
+  }
+  // reconoce la tarjeta en el texto del banco: "terminada en 1234", "****1234" o el nombre del banco
+  function findPm(text) {
+    const m = text.match(/(?:terminad[ao]\s*(?:en)?|terminaci[oó]n|final(?:izada)?\s*en|[*x•]{2,}\s*)\s*(\d{4})/i);
+    if (m) { const p = state.pms.find((x) => x.last4 === m[1]); if (p) return p; }
+    const n = norm(text);
+    const byBank = state.pms.filter((p) => p.bank && n.includes(norm(p.bank)));
+    if (byBank.length === 1) return byBank[0];
+    const kind = /cr[eé]dito/i.test(text) ? 'credito' : /d[eé]bito|redcompra|cuenta (?:rut|vista|corriente)/i.test(text) ? 'debito' : '';
+    if (byBank.length > 1 && kind) { const k = byBank.filter((p) => p.kind === kind); if (k.length === 1) return k[0]; }
+    return null;
   }
   const isDup = (p) => state.tx.some((t) => t.amount === p.amount && t.date === p.date && ruleKey(t.merchant) === ruleKey(p.merchant));
 
@@ -260,6 +298,8 @@
   function addTx(p, source = 'manual') {
     const t = { id: uid(), date: p.date || dayKey(), amount: Math.round(p.amount), type: p.type || 'gasto', merchant: p.merchant || '', note: p.note || '', cat: p.cat || guessCat(p.merchant, p.type), source, created: Date.now(), u: Date.now() };
     if (p.shared) Object.assign(t, { shared: true, paidBy: p.paidBy || 'yo', split: p.split ?? S().share });
+    if (p.pm) t.pm = p.pm;
+    if (p.inst >= 2) { t.inst = p.inst; if (p.instAmt) t.instAmt = p.instAmt; }
     state.tx.push(t);
     return t;
   }
@@ -281,6 +321,92 @@
     });
     if (added) save();
   }
+
+  // ---------- Medios de pago: ajustes, resumen y detalle ----------
+  const PM_ICON = { credito: '💳', debito: '🏦', efectivo: '💵', transfer: '↔️' };
+  let pmEditing = null, pmKind = 'credito', pmFromTx = false;
+  const billOpts = [['0', 'No sé / sin día']].concat([...Array(31)].map((_, i) => [String(i + 1), `Día ${i + 1}`]));
+  function openPm(p, fromTx) {
+    pmEditing = p || null; pmFromTx = !!fromTx; pmKind = p ? p.kind : 'credito';
+    $('#pm-h').textContent = p ? 'Editar medio de pago' : 'Nuevo medio de pago';
+    $('#pm-bank').value = p ? p.bank || '' : ''; $('#pm-name').value = p ? p.name || '' : ''; $('#pm-last4').value = p ? p.last4 || '' : '';
+    fillSelect($('#pm-bill'), billOpts, p ? p.billDay || 0 : 0);
+    setMoneyField($('#pm-limit'), p ? p.limit || 0 : 0);
+    $('#pm-del').classList.toggle('hidden', !p);
+    renderPmKind();
+    $('#pm-sheet').showModal();
+  }
+  function renderPmKind() {
+    $$('#pm-kind button').forEach((b) => b.classList.toggle('on', b.dataset.k === pmKind));
+    $('#pm-credit').classList.toggle('hidden', pmKind !== 'credito');
+    $('#pm-bank-wrap').classList.toggle('hidden', pmKind === 'efectivo');
+    $('#pm-last4-wrap').classList.toggle('hidden', pmKind === 'efectivo' || pmKind === 'transfer');
+  }
+  $('#pm-kind').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) { pmKind = b.dataset.k; renderPmKind(); } });
+  $('#add-pm').addEventListener('click', () => openPm());
+  $('#pm-list').addEventListener('click', (e) => { const r = e.target.closest('[data-pmid]'); if (r) openPm(pmById(r.dataset.pmid)); });
+  $('#pm-form').addEventListener('submit', (e) => {
+    if (e.submitter?.value !== 'save') return;
+    const last4 = $('#pm-last4').value.replace(/\D/g, '').slice(-4);
+    const d = { kind: pmKind, bank: pmKind === 'efectivo' ? '' : $('#pm-bank').value.trim(), name: $('#pm-name').value.trim(), last4: pmKind === 'credito' || pmKind === 'debito' ? last4 : '',
+      billDay: pmKind === 'credito' ? +$('#pm-bill').value || 0 : 0, limit: pmKind === 'credito' ? pesos($('#pm-limit').value) || 0 : 0 };
+    if (!d.name && !d.bank) d.name = PM_KINDS[d.kind];
+    if (pmEditing) touch(Object.assign(pmEditing, d)); else { const p = touch({ id: uid(), ...d }); state.pms.push(p); if (pmFromTx) txPm = p.id; }
+    save(); renderAll(); if ($('#tx-sheet').open) renderTxPm();
+    toast(pmEditing ? 'Medio de pago actualizado' : `${pmLabel(pmEditing || state.pms[state.pms.length - 1])} agregado`);
+  });
+  $('#pm-del').addEventListener('click', () => {
+    if (!pmEditing) return;
+    const snap = snapshot();
+    state.pms = state.pms.filter((p) => p !== pmEditing); markDeleted(pmEditing.id);
+    if (S().lastPm === pmEditing.id) S().lastPm = '';
+    save(); $('#pm-sheet').close(); renderAll(); toast('Medio de pago borrado; sus gastos quedan sin medio de pago', snap);
+  });
+  // resumen por banco y tarjeta en Inicio
+  function pmStats(p, c) {
+    const spent = allTx().filter((t) => t.type === 'gasto' && t.pm === p.id && inRange(t, c.start, c.end)).reduce((s, t) => s + t.amount, 0);
+    const pend = isCredit(p) ? pendingInst(p.id) : [], debt = pend.reduce((s, t) => s + t.amount, 0);
+    const end = pend.length ? pend.reduce((a, t) => (t.date > a ? t.date : a), '') : '';
+    // uso aproximado del cupo: cuotas por pagar + compras sin cuotas desde la última facturación
+    let used = null;
+    if (isCredit(p) && p.limit) {
+      const t = new Date(); let since;
+      if (p.billDay) { const bd = new Date(t.getFullYear(), t.getMonth(), Math.min(p.billDay, daysIn(t.getFullYear(), t.getMonth()))); since = dayKey(bd <= t ? addDays(bd, 1) : addDays(new Date(t.getFullYear(), t.getMonth() - 1, Math.min(p.billDay, daysIn(t.getFullYear(), t.getMonth() - 1))), 1)); }
+      else since = c.start;
+      const open = state.tx.filter((x) => x.type === 'gasto' && x.pm === p.id && !(x.inst >= 2) && x.date >= since).reduce((s, x) => s + x.amount, 0);
+      used = debt + open + allTx().filter((x) => x.instK && x.pm === p.id && x.date >= since && x.date <= dayKey()).reduce((s, x) => s + x.amount, 0);
+    }
+    return { spent, debt, end, n: new Set(pend.map((x) => x.parent)).size, used };
+  }
+  function renderPmHome() {
+    const box = $('#pm-home'); if (!box) return;
+    if (!state.pms.length) { box.innerHTML = ''; return; }
+    const c = cycle(per), byBank = {};
+    state.pms.forEach((p) => { const k = p.bank || PM_KINDS[p.kind]; (byBank[k] = byBank[k] || []).push(p); });
+    const none = allTx().filter((t) => t.type === 'gasto' && !t.virtual && !t.pm && inRange(t, c.start, c.end)).reduce((s, t) => s + t.amount, 0);
+    box.innerHTML = `<div class="sec"><h3>Por banco y tarjeta</h3><button class="link" id="pm-goedit">Editar</button></div><div class="card pm-card">${Object.entries(byBank).map(([bank, ps]) => {
+      const st = ps.map((p) => [p, pmStats(p, c)]), tot = st.reduce((s, [, x]) => s + x.spent, 0);
+      return `<div class="pm-bank"><div class="pm-bh"><b>${esc(bank)}</b><span>${money(tot)}</span></div>${st.map(([p, x]) => `<button class="pm-row" data-pmv="${p.id}"><span class="pm-n">${PM_ICON[p.kind]} ${esc(pmLabel(p))}</span><span class="pm-v">${money(x.spent)}</span>${x.debt ? `<small>${x.n} ${x.n === 1 ? 'compra' : 'compras'} en cuotas · debes ${money(x.debt)} hasta ${new Date(x.end + 'T12:00').toLocaleDateString('es-CL', { month: 'short', year: 'numeric' })}</small>` : ''}${x.used != null ? `<small class="${x.used > p.limit ? 'over' : ''}">Cupo disponible aprox. ${money(Math.max(0, p.limit - x.used))} de ${money(p.limit)}</small>` : ''}</button>`).join('')}</div>`;
+    }).join('')}${none ? `<p class="small muted pm-none">${money(none)} este periodo sin medio de pago. Puedes asignarlo editando cada gasto.</p>` : ''}</div>`;
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-pmv]'); if (b) openPmView(b.dataset.pmv); });
+  document.addEventListener('click', (e) => { if (e.target.closest('#pm-goedit')) { showTab('settings'); setTimeout(() => $('#pm-list').scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); } });
+  function openPmView(id) {
+    const p = pmById(id); if (!p) return;
+    const c = cycle(per), x = pmStats(p, c);
+    const list = allTx().filter((t) => t.type === 'gasto' && t.pm === p.id && inRange(t, c.start, c.end)).sort(sortTx);
+    const pend = isCredit(p) ? pendingInst(p.id) : [];
+    const byParent = {}; pend.forEach((t) => (byParent[t.parent] = byParent[t.parent] || []).push(t));
+    $('#pmv-h').textContent = pmLabel(p);
+    $('#pmv-body').innerHTML = `<p class="small muted">${esc([p.bank, PM_KINDS[p.kind], isCredit(p) && p.billDay ? `factura el día ${p.billDay}` : ''].filter(Boolean).join(' · '))}</p>
+      <div class="pmv-stats"><div><small>Este periodo</small><b>${money(x.spent)}</b></div>${isCredit(p) ? `<div><small>Cuotas por pagar</small><b>${money(x.debt)}</b></div>` : ''}${x.used != null ? `<div><small>Cupo disponible aprox.</small><b>${money(Math.max(0, p.limit - x.used))}</b></div>` : ''}</div>
+      ${Object.keys(byParent).length ? `<div class="sec"><h3>Compras en cuotas</h3></div><div class="card list">${Object.values(byParent).map((cs) => { const t0 = cs[0], left = cs.length; return `<div class="tx" data-id="${t0.parent}">${icOf(catOf(t0.cat))}<div class="t"><b>${esc(t0.merchant || catOf(t0.cat).name)}</b><span>Quedan ${left} de ${t0.inst} cuotas · termina ${new Date(cs[cs.length - 1].date + 'T12:00').toLocaleDateString('es-CL', { month: 'short', year: 'numeric' })}</span></div><div class="a">${money(cs.reduce((s, t) => s + t.amount, 0))}<small>${money(t0.amount)} al mes</small></div></div>`; }).join('')}</div>` : ''}
+      <div class="sec"><h3>Movimientos del periodo</h3></div><div class="card list">${list.length ? list.map(txRow).join('') : '<div class="empty">Sin gastos con este medio en el periodo.</div>'}</div>
+      <div class="sheet-actions"><button class="btn" id="pmv-edit">Editar tarjeta</button></div>`;
+    $('#pmv-edit').onclick = () => { $('#pmv-sheet').close(); openPm(p); };
+    $('#pmv-sheet').showModal();
+  }
+  $('#pmv-body').addEventListener('click', (e) => { const r = e.target.closest('.tx[data-id]'); if (!r) return; const t = state.tx.find((x) => x.id === r.dataset.id.split('#')[0]); if (t) { $('#pmv-sheet').close(); openTx(t); } });
 
   // ---------- Avisos de límite ----------
   function limitStatus() {
@@ -377,7 +503,9 @@
     const sub = [t.type === 'ingreso' ? 'Ingreso' : c.name];
     if (t.shared) sub.push(t.paidBy === 'pareja' ? `pagó ${partnerName()}` : 'en conjunto');
     if (t.virtual === 'group') sub.push(t.paidByMe ? 'pagaste tú' : `pagó ${t.payer}`);
-    if (t.source && t.source !== 'manual') sub.push(t.source);
+    if (t.instK) sub.push(`cuota ${t.instK}/${t.inst} de ${money(t.total)}`);
+    if (t.pm && pmById(t.pm)) sub.push(pmLabel(pmById(t.pm)));
+    if (t.source && t.source !== 'manual' && !t.instK) sub.push(t.source);
     const sign = t.type === 'ingreso' ? '+' : '';
     return `<div class="tx" data-id="${t.id}">
       ${icOf(c)}
@@ -452,7 +580,7 @@
     $('#lper-title').textContent = cycleTitle(c);
     $('#lper-next').disabled = lper >= 0;
     let list = allTx().filter((t) => inRange(t, c.start, c.end));
-    if (q) list = allTx().filter((t) => norm(t.merchant + ' ' + t.note + ' ' + catOf(t.cat).name).includes(q));
+    if (q) list = allTx().filter((t) => norm(t.merchant + ' ' + t.note + ' ' + catOf(t.cat).name + ' ' + (t.pm && pmById(t.pm) ? pmLabel(pmById(t.pm)) + ' ' + (pmById(t.pm).bank || '') : '')).includes(q));
     list.sort(sortTx);
     if (!list.length) { $('#tx-list').innerHTML = `<div class="empty">${q ? 'Sin resultados.' : 'Sin movimientos en este periodo.'}</div>`; return; }
     const groups = {};
@@ -468,7 +596,7 @@
     if (id.startsWith('g:')) { const [, gid, eid] = id.split(':'); openGroupExpense(gid, eid); return; }
     if (id.startsWith('b:')) { openBizTx(id.slice(2)); return; }
     if (id.startsWith('bt:')) { openBizTx(id.slice(3)); return; }
-    const t = state.tx.find((x) => x.id === id);
+    const t = state.tx.find((x) => x.id === id.split('#')[0]);
     if (t && t.bizRef) { openBizTx(t.bizRef); return; }
     if (t) openTx(t);
   });
@@ -522,6 +650,7 @@
     if (txType === 'gasto' && (!txCat || txCat === 'inc')) txCat = guessCat($('#tx-merchant').value);
     renderTxGroup();
     renderTxCats();
+    renderTxPm();
   });
   $('#tx-merchant').addEventListener('input', () => {
     if (txType !== 'gasto') return;
@@ -552,7 +681,29 @@
   $('#tx-gpaid').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { txGPaid = b.dataset.m; renderTxGroup(); } });
   $('#tx-amount').addEventListener('input', () => { if (!$('#tx-group-box').classList.contains('hidden')) txSplit.render(pesos($('#tx-amount').value)); });
 
-  let txSource = 'manual';
+  let txSource = 'manual', txPm = '';
+  function renderTxPm() {
+    const box = $('#tx-pm-wrap');
+    box.classList.toggle('hidden', txType !== 'gasto');
+    $('#tx-pms').innerHTML = `<button type="button" data-pm="" class="${!txPm ? 'on' : ''}">Sin especificar</button>` + state.pms.map((p) => `<button type="button" data-pm="${p.id}" class="${txPm === p.id ? 'on' : ''}">${esc(pmLabel(p))}${p.bank ? `<small>${esc(p.bank)}</small>` : ''}</button>`).join('') + `<button type="button" data-pm="+" class="add">+ Agregar</button>`;
+    const credit = isCredit(pmById(txPm)) && txType === 'gasto';
+    $('#tx-inst-wrap').classList.toggle('hidden', !credit);
+    renderInstHint();
+  }
+  function renderInstHint() {
+    const n = +$('#tx-inst').value, amount = pesos($('#tx-amount').value), ia = pesos($('#tx-instamt').value);
+    $('#tx-instamt-wrap').classList.toggle('hidden', !(n >= 2) || $('#tx-inst-wrap').classList.contains('hidden'));
+    const hint = $('#tx-inst-hint');
+    if (!(n >= 2) || !amount || $('#tx-inst-wrap').classList.contains('hidden')) { hint.textContent = ''; return; }
+    const t = { date: $('#tx-date').value || dayKey(), pm: txPm, amount, inst: n, instAmt: ia };
+    const f = cuotaDate(t, 1), l = cuotaDate(t, n), each = ia || Math.round(amount / n);
+    const o = { day: 'numeric', month: 'short' };
+    hint.textContent = `${n} cuotas de ${money(each)}${ia && ia * n > amount ? ` (total ${money(ia * n)}, ${money(ia * n - amount)} de interés)` : ''} · primera el ${new Date(f + 'T12:00').toLocaleDateString('es-CL', o)}, última el ${new Date(l + 'T12:00').toLocaleDateString('es-CL', { month: 'short', year: 'numeric' })}. Cada mes cuenta solo la cuota.`;
+  }
+  $('#tx-pms').addEventListener('click', (e) => { const b = e.target.closest('[data-pm]'); if (!b) return; if (b.dataset.pm === '+') { openPm(null, true); return; } txPm = b.dataset.pm; renderTxPm(); });
+  ['#tx-inst', '#tx-instamt', '#tx-amount', '#tx-date'].forEach((sel) => $(sel).addEventListener('input', renderInstHint));
+  $('#tx-inst').addEventListener('change', renderInstHint);
+  $('#tx-inst').innerHTML = '<option value="1">Sin cuotas</option>' + [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 18, 24, 36, 48].map((n) => `<option value="${n}">${n} cuotas</option>`).join('');
   function openTx(t, pre, preGroup) {
     editing = t || null;
     txSource = (pre && pre.source) || 'manual';
@@ -566,6 +717,11 @@
     $('#tx-merchant').value = src ? src.merchant || '' : '';
     $('#tx-note').value = src ? src.note || '' : '';
     $('#tx-date').value = src ? src.date || dayKey() : dayKey();
+    txPm = src ? (src.pm !== undefined ? src.pm || '' : (t ? '' : S().lastPm || '')) : (S().lastPm || '');
+    if (txPm && !pmById(txPm)) txPm = '';
+    $('#tx-inst').value = src && src.inst >= 2 ? String(src.inst) : '1';
+    setMoneyField($('#tx-instamt'), src && src.instAmt ? src.instAmt : 0);
+    renderTxPm();
     fillSelect($('#tx-group'), [['', 'No, es solo mío']].concat(state.groups.filter((g) => g.me).map((g) => [g.id, esc(g.name)])), preGroup && groupById(preGroup) ? preGroup : '');
     txGPaid = null; txSplit.st.g = null;
     renderTxGroup();
@@ -601,7 +757,12 @@
         .catch((err) => { if (old) { state.tx.push(old); delete state.deleted[old.id]; save(); renderAll(); } toast(err.message); });
       return;
     }
-    if (editing) touch(Object.assign(editing, data)); else addTx(data, txSource);
+    // medio de pago y cuotas (solo gastos; cuotas solo con tarjeta de crédito)
+    const pmo = txType === 'gasto' ? pmById(txPm) : null, n = isCredit(pmo) ? +$('#tx-inst').value : 1;
+    data.pm = pmo ? pmo.id : '';
+    data.inst = n >= 2 ? n : 0; data.instAmt = n >= 2 ? pesos($('#tx-instamt').value) || 0 : 0;
+    if (pmo) S().lastPm = pmo.id;
+    if (editing) { touch(Object.assign(editing, data)); ['pm', 'inst', 'instAmt'].forEach((k) => { if (!editing[k]) delete editing[k]; }); } else addTx(data, txSource);
     save();
     const alert = data.type === 'gasto' ? checkAlerts() : '';
     renderAll();
@@ -623,7 +784,7 @@
     $('#parsed').innerHTML = parsed.length ? parsed.map((p) => {
       const c = catOf(p.cat), dup = isDup(p);
       return `<div class="tx" style="${dup ? 'opacity:.45' : ''}">${icOf(c)}
-        <div class="t"><b>${esc(p.merchant)}</b><span>${esc(c.name)} · ${fmtDay(p.date, { day: 'numeric', month: 'short' })}${dup ? ' · ya registrado' : ''}</span></div>
+        <div class="t"><b>${esc(p.merchant)}</b><span>${esc(c.name)} · ${fmtDay(p.date, { day: 'numeric', month: 'short' })}${p.pm && pmById(p.pm) ? ' · ' + esc(pmLabel(pmById(p.pm))) : ''}${p.inst ? ` · ${p.inst} cuotas` : ''}${dup ? ' · ya registrado' : ''}</span></div>
         <div class="a ${p.type === 'ingreso' ? 'in' : ''}">${p.type === 'ingreso' ? '+' : ''}${money(p.amount)}</div></div>`;
     }).join('') : ($('#paste-text').value.trim() ? '<div class="empty">No encontré un monto. Revisa que el texto tenga el valor, por ejemplo $12.990.</div>' : '');
     $('#paste-add').disabled = !fresh.length;
@@ -753,6 +914,9 @@
       const c = catOf(f.cat);
       return `<div class="tx" data-fx="${f.id}">${icOf(c)}<div class="t"><b>${esc(f.name)}</b><span>Día ${f.day} · ${esc(c.name)}${f.group && groupById(f.group) ? ' · ' + esc(groupById(f.group).name) : f.shared ? ' · en conjunto' : ''}</span></div><div class="a">${money(f.amount)}</div></div>`;
     }).join('') : '<div class="empty" style="padding:12px">Arriendo, cuentas o suscripciones: se registran solos cada mes.</div>';
+    // medios de pago
+    $('#pm-list').innerHTML = state.pms.length ? state.pms.map((p) => `<div class="tx" data-pmid="${p.id}"><div class="ic emo pm-ic ${p.kind}">${PM_ICON[p.kind]}</div><div class="t"><b>${esc(pmLabel(p))}</b><span>${esc([p.bank, PM_KINDS[p.kind], isCredit(p) && p.billDay ? `factura el ${p.billDay}` : '', isCredit(p) && p.limit ? `cupo ${money(p.limit)}` : ''].filter(Boolean).join(' · '))}</span></div></div>`).join('')
+      : '<div class="empty" style="padding:12px">Agrega tus tarjetas y cuentas para saber con qué pagaste cada gasto, llevar las cuotas y ver cuánto gastas por banco.</div>';
   }
   $('#cat-list').addEventListener('change', (e) => {
     const row = e.target.closest('.cat-edit'); if (!row) return;
@@ -929,7 +1093,7 @@
     const del = { ...remote.deleted, ...local.deleted };
     const out = migrate({ ...older, ...newer });
     out.deleted = del;
-    ['tx', 'fixed', 'settles', 'bizTx', 'bizs', 'bills'].forEach((k) => { out[k] = mergeById(local[k], remote[k], del); });
+    ['tx', 'fixed', 'settles', 'bizTx', 'bizs', 'bills', 'pms'].forEach((k) => { out[k] = mergeById(local[k], remote[k], del); });
     ['alerts', 'fixedDone', 'groupFixedDone', 'rules', 'budgetHist'].forEach((k) => { out[k] = { ...(older[k] || {}), ...(newer[k] || {}) }; });
     out.groups = local.groups;
     out.meta = { ...local.meta, updatedAt: Math.max(local.meta.updatedAt || 0, remote.meta.updatedAt || 0), owner: local.meta.owner };
@@ -2713,7 +2877,7 @@
     else if (tab === 'biz') renderBiz();
     else renderSettings();
   }
-  function renderAll() { renderBillsHome(); renderHome(); renderList(); renderGroups(); renderBiz(); renderSettings(); }
+  function renderAll() { renderBillsHome(); renderPmHome(); renderHome(); renderList(); renderGroups(); renderBiz(); renderSettings(); }
 
   // Inicio
   api = makeApi();
