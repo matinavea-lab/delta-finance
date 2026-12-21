@@ -483,7 +483,7 @@
     $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
     $('#title').textContent = TITLES[t];
     $('#fab').classList.toggle('hidden', t === 'settings' || (t === 'biz' && !B()) || (t === 'shared' && !openGroupId));
-    $('#fab-bill').classList.toggle('hidden', !(t === 'home' || t === 'list'));
+    $('#fab-bill').classList.toggle('hidden', !(t === 'home' || t === 'list' || (t === 'shared' && openGroupId)));
     $('#btn-settings').classList.toggle('on', t === 'settings');
     window.scrollTo(0, 0);
     render();
@@ -1041,8 +1041,11 @@
       async getBackup() { return chk(await c.from('backups').select('data, updated_at').maybeSingle()); },
       async putBackup(data) { chk(await c.from('backups').upsert({ user_id: user.id, data, updated_at: new Date().toISOString() })); },
       async listGroups() {
-        const gs = chk(await c.from('groups').select('id,name,kind,invite_code,created_by,created_at,group_members(id,name,user_id,created_at),group_expenses(*)').order('created_at'));
-        return gs.map((g) => ({ id: g.id, name: g.name, kind: g.kind, invite_code: g.invite_code, created_by: g.created_by, members: (g.group_members || []).sort(byDate), expenses: g.group_expenses || [] }));
+        const cols = 'id,name,kind,invite_code,created_by,created_at,group_members(id,name,user_id,created_at),group_expenses(*)';
+        let r = await c.from('groups').select('photo,' + cols).order('created_at');
+        if (r.error && /photo/.test(r.error.message || '')) { photoCol = false; r = await c.from('groups').select(cols).order('created_at'); } else if (!r.error) photoCol = true;
+        const gs = chk(r);
+        return gs.map((g) => ({ id: g.id, name: g.name, kind: g.kind, photo: g.photo || '', invite_code: g.invite_code, created_by: g.created_by, members: (g.group_members || []).sort(byDate), expenses: g.group_expenses || [] }));
       },
       async createGroup(g, names, myName) {
         const row = chk(await c.from('groups').insert({ name: g.name, kind: g.kind }).select('id').single());
@@ -1050,7 +1053,7 @@
         return row.id;
       },
       async updateGroup(id, patch) { chk(await c.from('groups').update(patch).eq('id', id)); },
-      async addMembers(gid, names) { if (names.length) chk(await c.from('group_members').insert(names.map((n) => ({ group_id: gid, name: n })))); },
+      async addMembers(gid, names) { if (!names.length) return []; return chk(await c.from('group_members').insert(names.map((n) => ({ group_id: gid, name: n }))).select('id,name')) || []; },
       async renameMember(id, name) { chk(await c.from('group_members').update({ name }).eq('id', id)); },
       async deleteMember(id) { chk(await c.from('group_members').delete().eq('id', id)); },
       async getInvite(code) { return chk(await c.rpc('get_invite', { code })); },
@@ -1190,6 +1193,8 @@
   const kindOf = (k) => KINDS.find((x) => x[0] === k) || KINDS[5];
   let openGroupId = null, groupsLoaded = false;
   const groupById = (id) => state.groups.find((g) => g.id === id);
+  let photoCol = null;
+  const gAvatar = (g, cls = '') => { const k = kindOf(g.kind); return g.photo ? `<div class="gk has-photo ${cls}"><img src="${esc(g.photo)}" alt=""></div>` : `<div class="gk ${cls}" style="background:${k[2]}">${esc(g.name.charAt(0).toUpperCase())}</div>`; };
   const memberById = (g, id) => g.members.find((m) => m.id === id);
   const memberLabel = (g, m) => (m.id === g.me ? `${m.name} (tú)` : m.name);
   const liveExpenses = (g) => g.expenses.filter((e) => !e.deleted);
@@ -1274,7 +1279,7 @@
       const k = kindOf(g.kind);
       const bal = g.me ? groupBalances(g)[g.me] || 0 : 0;
       const [lbl, cls] = myBalanceText(bal);
-      return `<div class="card gcard" data-g="${g.id}"><div class="gk" style="background:${k[2]}">${esc(g.name.charAt(0).toUpperCase())}</div>
+      return `<div class="card gcard" data-g="${g.id}">${gAvatar(g)}
         <div class="gt"><b>${esc(g.name)}${unseenIn(g) ? ` <em class="new-badge">${unseenIn(g)} nuevo${unseenIn(g) > 1 ? 's' : ''}</em>` : ''}</b><span>${esc(k[1])} · ${g.members.length} ${g.members.length === 1 ? 'persona' : 'personas'}</span></div>
         <div class="ga ${cls}"><small>${lbl}</small>${Math.abs(bal) >= 1 ? money(Math.abs(bal)) : ''}</div></div>`;
     }).join('') : `<div class="card intro"><p class="muted small" style="margin:0">${groupsLoaded ? 'Aún no tienes grupos. Crea uno o únete con el código que te envíen.' : 'Cargando tus grupos…'}</p></div>`;
@@ -1282,7 +1287,7 @@
   function showGroupView(on) {
     $('#group-view').classList.toggle('hidden', !on);
     $('#groups-view').classList.toggle('hidden', on);
-    if (tab === 'shared') $('#fab').classList.toggle('hidden', !on);
+    if (tab === 'shared') { $('#fab').classList.toggle('hidden', !on); $('#fab-bill').classList.toggle('hidden', !on); }
   }
   $('#groups-list').addEventListener('click', (e) => { const c = e.target.closest('[data-g]'); if (c) { openGroupId = c.dataset.g; renderGroups(); window.scrollTo(0, 0); refreshGroups(); } });
   $('#group-back').addEventListener('click', () => { openGroupId = null; renderGroups(); });
@@ -1293,8 +1298,10 @@
     const k = kindOf(g.kind), bal = groupBalances(g);
     const mine = g.me ? bal[g.me] || 0 : 0;
     const [lbl, cls] = myBalanceText(mine);
-    $('#group-head').innerHTML = `<div class="gh-top"><div class="gk" style="background:${k[2]}">${esc(g.name.charAt(0).toUpperCase())}</div><div><h2>${esc(g.name)}</h2><span class="small muted">${esc(k[1])}</span></div></div>
+    const exAll = liveExpenses(g).filter((e) => e.kind === 'gasto'), spent = exAll.reduce((s, e) => s + Number(e.amount), 0);
+    $('#group-head').innerHTML = `<div class="gh-top">${gAvatar(g)}<div><h2>${esc(g.name)}</h2><span class="small muted">${esc(k[1])}</span></div></div>
       <div class="gh-bal ${cls}"><span class="small muted">${Math.abs(mine) < 1 ? 'Estás a mano' : lbl === 'te deben' ? 'Te deben' : 'Debes'}</span><b>${Math.abs(mine) >= 1 ? money(Math.abs(mine)) : ''}</b></div>
+      ${exAll.length ? `<p class="gh-total">Gastado en total <b>${money(spent)}</b> · ${exAll.length} ${exAll.length === 1 ? 'gasto' : 'gastos'}</p>` : ''}
       <div class="gh-members">${g.members.map((m) => { const v = bal[m.id] || 0; return `<span class="mchip ${m.user_id ? '' : 'pending'}">${esc(memberLabel(g, m))} <i class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${Math.abs(v) >= 1 ? (v > 0 ? '+' : '−') + short(Math.abs(v)).replace('$', '$') : '±0'}</i></span>`; }).join('')}</div>
       ${g.members.some((m) => !m.user_id) ? '<p class="small muted" style="margin:8px 2px 0">Las personas en gris aún no se unen. Invítalas con el botón de abajo.</p>' : ''}
       <div class="row-btns"><button class="btn primary" id="g-invite">Invitar</button><button class="btn" id="g-edit">Editar</button></div>`;
@@ -1304,7 +1311,7 @@
     $('#group-settle').innerHTML = plan.length ? plan.map((p) => `<div class="settle-row"><span><b>${esc(memberLabel(g, memberById(g, p.from) || { name: '?' }))}</b> le paga a <b>${esc(memberLabel(g, memberById(g, p.to) || { name: '?' }))}</b></span><span class="amt">${money(p.amount)}</span><button class="link" data-pay="${p.from}|${p.to}|${p.amount}">Registrar</button></div>`).join('') : '<div class="empty" style="padding:10px">Están todos a mano.</div>';
     const ex = liveExpenses(g).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.updated_at).localeCompare(String(a.updated_at)));
     const total = ex.filter((e) => e.kind === 'gasto').reduce((s, e) => s + Number(e.amount), 0);
-    $('#group-total').textContent = total ? `${money(total)} en total` : '';
+    $('#group-total').textContent = '';
     if (!ex.length) { $('#group-list').innerHTML = '<div class="card"><div class="empty">Toca + para agregar el primer gasto del grupo.</div></div>'; return; }
     const byDay = {};
     ex.forEach((e) => (byDay[e.date] = byDay[e.date] || []).push(e));
@@ -1351,11 +1358,43 @@
       ? g.members.map((m) => memberInputRow(m.name, m.id, m.id === g.me)).join('')
       : memberInputRow(S().name || user.name || '', '', true) + memberInputRow();
     $('#grp-leave').classList.toggle('hidden', !g);
+    grpPhoto = g ? g.photo || '' : ''; grpPhotoChanged = false; renderGrpPhoto();
     $('#group-sheet').showModal();
     if (!g) setTimeout(() => $('#grp-name').focus(), 60);
   }
   $('#new-group').addEventListener('click', () => openGroupSheet());
-  $('#grp-kind').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; grpKind = b.dataset.k; $$('#grp-kind button').forEach((x) => x.classList.toggle('on', x === b)); });
+  // foto del grupo: se recorta cuadrada y se achica en el teléfono antes de guardarla
+  let grpPhoto = '', grpPhotoChanged = false;
+  function renderGrpPhoto() {
+    const box = $('#grp-photo'); if (!box) return;
+    const name = $('#grp-name').value.trim() || (grpEditing && grpEditing.name) || '?';
+    box.innerHTML = `${gAvatar({ name, kind: grpKind, photo: grpPhoto }, 'big')}<div class="grp-photo-btns"><button type="button" class="btn" id="grp-photo-pick">${grpPhoto ? 'Cambiar foto' : 'Poner foto'}</button>${grpPhoto ? '<button type="button" class="link" id="grp-photo-del">Quitar</button>' : ''}</div>`;
+    $('#grp-photo-pick').addEventListener('click', () => $('#grp-photo-file').click());
+    const d = $('#grp-photo-del'); if (d) d.addEventListener('click', () => { grpPhoto = ''; grpPhotoChanged = true; renderGrpPhoto(); });
+  }
+  function squarePhoto(file, size = 320) {
+    return new Promise((ok, fail) => {
+      const url = URL.createObjectURL(file), im = new Image();
+      im.onload = () => {
+        const s = Math.min(im.naturalWidth, im.naturalHeight), cv = document.createElement('canvas'); cv.width = cv.height = size;
+        cv.getContext('2d').drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, size, size);
+        URL.revokeObjectURL(url); ok(cv.toDataURL('image/jpeg', 0.8));
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); fail(new Error('No se pudo abrir la imagen')); };
+      im.src = url;
+    });
+  }
+  $('#grp-photo-file').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+    try { grpPhoto = await squarePhoto(f); grpPhotoChanged = true; renderGrpPhoto(); } catch (err) { toast(err.message); }
+  });
+  async function saveGrpPhoto(gid) {
+    if (!grpPhotoChanged) return;
+    if (photoCol === false) { toast('La foto se podrá guardar cuando se actualice el servidor'); return; }
+    await api.updateGroup(gid, { photo: grpPhoto || null });
+  }
+  $('#grp-kind').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; grpKind = b.dataset.k; $$('#grp-kind button').forEach((x) => x.classList.toggle('on', x === b)); if (!grpPhoto) renderGrpPhoto(); });
+  $('#grp-name').addEventListener('input', () => { if (!grpPhoto) renderGrpPhoto(); });
   $('#grp-add-member').addEventListener('click', () => { $('#grp-members').insertAdjacentHTML('beforeend', memberInputRow()); const ins = $$('#grp-members input'); ins[ins.length - 1].focus(); });
   $('#grp-members').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1378,6 +1417,7 @@
         const others = rows.filter((r) => !r.me && !r.removed && r.name).map((r) => r.name);
         if (!S().name) { S().name = meRow.name; save(); }
         const id = await api.createGroup({ name, kind: grpKind }, others, meRow.name);
+        try { await saveGrpPhoto(id); } catch (err) { toast(errText(err)); }
         $('#group-sheet').close();
         openGroupId = id;
         await refreshGroups();
@@ -1385,6 +1425,7 @@
       } else {
         const g = grpEditing;
         if (name !== g.name || grpKind !== g.kind) await api.updateGroup(g.id, { name, kind: grpKind });
+        await saveGrpPhoto(g.id);
         for (const r of rows) {
           if (!r.id) continue;
           const m = memberById(g, r.id);
@@ -1590,12 +1631,14 @@
     $('#gx-date').value = e ? e.date : dayKey();
     $('#gx-msg').textContent = '';
     $('#gx-del').classList.toggle('hidden', !e);
+    $('#gx-scan').classList.toggle('hidden', !!e || (preset.kind || 'gasto') !== 'gasto');
     if (kind === 'gasto') gxSplit.reset(g, e ? e.split : null);
     renderGx();
     $('#gx-sheet').showModal();
     if (!e && !preset.amount) setTimeout(() => $('#gx-amount').focus(), 60);
   }
   moneyInput($('#gx-amount'));
+  $('#gx-scan').addEventListener('click', () => { const gid = gx && gx.g && gx.g.id; $('#gx-sheet').close(); if (gid) openBill(gid); });
   $('#gx-amount').addEventListener('input', () => { if (gx && gx.kind === 'gasto') gxSplit.render(pesos($('#gx-amount').value)); });
   $('#gx-desc').addEventListener('input', () => { if (gx && !gx.e) { gx.cat = guessCat($('#gx-desc').value); renderGx(); } });
   $('#gx-paid').addEventListener('click', (e) => {
@@ -2170,9 +2213,32 @@
   const ME = 'yo';
   let bill = null;
   const newBill = () => ({ id: uid(), place: '', date: dayKey(), people: [{ id: ME, name: 'Yo' }], items: [], tip: { mode: 'pct', pct: 10, amount: 0 }, printedTotal: 0, mode: 'total' });
-  function loadDraft() { try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if (d && d.items) return d; } catch (e) {} return null; }
-  const saveDraft = () => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(bill)); } catch (e) {} };
-  const dropDraft = () => { try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} };
+  // cada grupo guarda su propio borrador de boleta
+  const draftKey = (gid) => (gid ? `${DRAFT_KEY}:${gid}` : DRAFT_KEY);
+  function loadDraft(gid) { try { const d = JSON.parse(localStorage.getItem(draftKey(gid)) || 'null'); if (d && d.items) return d; } catch (e) {} return null; }
+  const saveDraft = () => { try { localStorage.setItem(draftKey(bill && bill.group), JSON.stringify(bill)); } catch (e) {} };
+  const dropDraft = () => { try { localStorage.removeItem(draftKey(bill && bill.group)); } catch (e) {} };
+  // boleta dentro de un grupo: parten todos los del grupo marcados
+  function newGroupBill(g) {
+    const b = newBill();
+    const others = g.members.filter((m) => m.id !== g.me);
+    b.group = g.id; b.payer = ME;
+    b.gm = others.map((m) => ({ id: m.id, name: m.name }));
+    b.people = [{ id: ME, name: 'Yo' }].concat(b.gm.map((m) => ({ id: m.id, name: m.name, mid: m.id })));
+    return b;
+  }
+  // si cambió la gente del grupo desde el borrador, se pone al día
+  function syncGroupBill(b, g) {
+    const others = g.members.filter((m) => m.id !== g.me);
+    const known = new Set((b.gm || []).map((m) => m.id));
+    b.gm = others.map((m) => ({ id: m.id, name: m.name }));
+    others.forEach((m) => { if (!known.has(m.id)) b.people.push({ id: m.id, name: m.name, mid: m.id }); });
+    const ids = new Set(others.map((m) => m.id));
+    b.people = b.people.filter((p) => p.id === ME || p.extra || ids.has(p.id));
+    b.people.forEach((p) => { const m = p.mid && others.find((x) => x.id === p.mid); if (m) p.name = m.name; });
+    if (!b.people.some((p) => p.id === b.payer)) b.payer = ME;
+    return b;
+  }
 
   // reparto: cada ítem se divide en partes iguales entre quienes lo consumieron; lo no asignado queda para ti
   function billCalc(b) {
@@ -2208,29 +2274,41 @@
   const fmtShort = (k) => { const [y, m, d] = String(k).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }); };
   const waLink = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
 
-  function openBill() {
-    const d = loadDraft();
-    bill = d || newBill();
+  function openBill(gid) {
+    const g = typeof gid === 'string' ? groupById(gid) : null;
+    if (g && !g.me) { toast('Únete al grupo para dividir boletas en él'); return; }
+    const d = loadDraft(g && g.id);
+    bill = g ? syncGroupBill(d && d.group === g.id ? d : newGroupBill(g), g) : d || newBill();
     renderBill();
     $('#bill-sheet').showModal();
   }
-  $('#fab-bill').addEventListener('click', openBill);
+  $('#fab-bill').addEventListener('click', () => openBill(tab === 'shared' && openGroupId ? openGroupId : null));
 
   function renderBill() {
     const b = bill, c = billCalc(b);
     const chipsFor = (it) => b.people.map((p) => `<button type="button" class="${(it.who || []).includes(p.id) ? 'on' : ''}" data-who="${p.id}">${esc(p.name)}</button>`).join('');
+    const G = b.group ? groupById(b.group) : null;
+    const present = new Set(b.people.map((p) => p.id));
+    const peopleHtml = G
+      ? `<div class="field"><span>¿Quiénes estaban? <small class="muted">Toca para quitar o volver a sumar</small></span>
+        <div class="chips bill-people grp" id="bl-people"><button type="button" class="on me" data-pid="${ME}">Yo</button>${b.gm.map((m) => `<button type="button" data-gm="${m.id}" class="${present.has(m.id) ? 'on' : ''}">${esc(m.name)}</button>`).join('')}${b.people.filter((p) => p.extra).map((p) => `<button type="button" class="on extra" data-pid="${p.id}">${esc(p.name)} <i aria-label="Quitar">×</i></button>`).join('')}</div>
+        <div class="bill-add"><input id="bl-pname" placeholder="Alguien más en la mesa" autocomplete="off" enterkeyhint="done"><button type="button" class="btn" id="bl-padd">Agregar</button></div>
+        ${b.people.some((p) => p.extra) ? `<p class="small muted" style="margin:6px 4px 0">Quienes agregues aquí se suman a "${esc(G.name)}" como personas aún no invitadas.</p>` : ''}
+      </div>
+      <div class="field"><span>Pagó</span><div class="chips" id="bl-payer">${b.people.map((p) => `<button type="button" data-pay="${p.id}" class="${p.id === b.payer ? 'on' : ''}">${esc(p.id === ME ? 'Yo' : p.name)}</button>`).join('')}</div></div>`
+      : `<div class="field"><span>¿Quiénes estaban?</span>
+        <div class="chips bill-people" id="bl-people">${b.people.map((p) => `<button type="button" data-pid="${p.id}">${esc(p.name)}${p.id === ME ? '' : ' <i aria-label="Quitar">×</i>'}</button>`).join('')}</div>
+        <div class="bill-add"><input id="bl-pname" placeholder="Agregar persona" autocomplete="off" enterkeyhint="done"><button type="button" class="btn" id="bl-padd">Agregar</button></div>
+      </div>`;
     $('#bill-body').innerHTML = `<div class="grab"></div>
-      <div class="sheet-head"><h2>Dividir boleta</h2><button class="x" type="button" id="bl-x" aria-label="Cerrar">×</button></div>
+      <div class="sheet-head"><h2>${G ? `Boleta · ${esc(G.name)}` : 'Dividir boleta'}</h2><button class="x" type="button" id="bl-x" aria-label="Cerrar">×</button></div>
       <div class="two">
         <label class="field"><span>Lugar</span><input id="bl-place" value="${esc(b.place)}" placeholder="Ej. Pizzería Tiramisú" autocomplete="off"></label>
         <label class="field"><span>Fecha</span><input type="date" id="bl-date" value="${b.date}"></label>
       </div>
       <button type="button" class="bill-scan" id="bl-scan"><svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg><span><b>Escanear boleta</b><small id="bl-scan-st">Saca una foto y se llenan los ítems. Después puedes corregirlos.</small></span></button>
 
-      <div class="field"><span>¿Quiénes estaban?</span>
-        <div class="chips bill-people" id="bl-people">${b.people.map((p) => `<button type="button" data-pid="${p.id}">${esc(p.name)}${p.id === ME ? '' : ' <i aria-label="Quitar">×</i>'}</button>`).join('')}</div>
-        <div class="bill-add"><input id="bl-pname" placeholder="Agregar persona" autocomplete="off" enterkeyhint="done"><button type="button" class="btn" id="bl-padd">Agregar</button></div>
-      </div>
+      ${peopleHtml}
 
       <div class="sec"><h3>Ítems de la boleta</h3>${b.items.length ? `<span class="small muted">${b.items.length}</span>` : ''}</div>
       <div class="bill-items" id="bl-items">${b.items.map((it) => `<div class="bill-item" data-iid="${it.id}">
@@ -2246,11 +2324,11 @@
 
       <div id="bl-sum"></div>
 
-      <div class="field"><span>En tus movimientos registrar</span>
+      ${G ? '' : `<div class="field"><span>En tus movimientos registrar</span>
         <div class="seg" id="bl-mode"><button type="button" data-m="total" class="${b.mode === 'total' ? 'on' : ''}">Todo lo que pagué</button><button type="button" data-m="mine" class="${b.mode === 'mine' ? 'on' : ''}">Solo mi parte</button></div>
         <p class="small muted" style="margin:6px 4px 0" id="bl-mode-h"></p>
-      </div>
-      <div class="sheet-actions"><button type="button" class="btn" id="bl-reset">Empezar de nuevo</button><button type="button" class="btn primary" id="bl-save">Guardar</button></div>`;
+      </div>`}
+      <div class="sheet-actions"><button type="button" class="btn" id="bl-reset">Empezar de nuevo</button><button type="button" class="btn primary" id="bl-save">${G ? 'Guardar en el grupo' : 'Guardar'}</button></div>`;
     renderBillSum();
     bindBill();
   }
@@ -2267,11 +2345,12 @@
       ${c.rows.map((r) => `<div class="bill-person">
         <div><b>${esc(r.name)}</b><span class="small muted">${r.items.length} ${r.items.length === 1 ? 'ítem' : 'ítems'}${r.tip ? ` · propina ${money(r.tip)}` : ''}</span></div>
         <b class="num">${money(r.total)}</b>
-        ${r.id !== ME && r.total ? `<a class="btn wa" href="${waLink(chargeMsg(b, r))}" target="_blank" rel="noopener" data-wa="${r.id}">WhatsApp</a><button type="button" class="btn" data-copy="${r.id}">Copiar</button>` : ''}
+        ${!b.group && r.id !== ME && r.total ? `<a class="btn wa" href="${waLink(chargeMsg(b, r))}" target="_blank" rel="noopener" data-wa="${r.id}">WhatsApp</a><button type="button" class="btn" data-copy="${r.id}">Copiar</button>` : ''}
       </div>`).join('')}
-      ${!state.payInfo || !state.payInfo.name ? `<button type="button" class="link" id="bl-pi">Agrega tus datos de transferencia para incluirlos en el mensaje</button>` : ''}
+      ${b.group ? `<p class="small muted">Se guarda como un gasto de ${money(c.total)} en el grupo, con la parte de cada uno. Las cuentas del grupo se ajustan solas.</p>` : !state.payInfo || !state.payInfo.name ? `<button type="button" class="link" id="bl-pi">Agrega tus datos de transferencia para incluirlos en el mensaje</button>` : ''}
     </div>`;
     const mine = (c.rows.find((r) => r.id === ME) || {}).total || 0;
+    if (b.group) return;
     const h = $('#bl-mode-h');
     if (h) h.textContent = b.mode === 'total' ? `Gasto de ${money(c.total)}. Cuando alguien te pague, lo marcas y entra como devolución.` : `Gasto de ${money(mine)}, tu parte. Lo que te deben queda como cobro pendiente.`;
     $$('[data-copy]', box).forEach((x) => x.addEventListener('click', async () => {
@@ -2290,12 +2369,20 @@
     // personas
     const addPerson = () => {
       const n = $('#bl-pname').value.trim(); if (!n) { $('#bl-pname').focus(); return; }
-      b.people.push({ id: uid(), name: n.slice(0, 30) }); saveDraft(); renderBill(); setTimeout(() => $('#bl-pname').focus(), 30);
+      b.people.push(b.group ? { id: uid(), name: n.slice(0, 30), extra: true } : { id: uid(), name: n.slice(0, 30) }); saveDraft(); renderBill(); setTimeout(() => $('#bl-pname').focus(), 30);
     };
     $('#bl-padd').addEventListener('click', addPerson);
     $('#bl-pname').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addPerson(); } });
+    const dropPerson = (id) => { b.people = b.people.filter((y) => y.id !== id); b.items.forEach((it) => { it.who = (it.who || []).filter((w) => w !== id); }); if (b.payer === id) b.payer = ME; };
     $('#bl-people').addEventListener('click', (e) => {
+      const gm = e.target.closest('[data-gm]');
+      if (gm) { // integrante del grupo: se marca o desmarca, no se borra
+        const id = gm.dataset.gm, m = b.gm.find((y) => y.id === id);
+        if (b.people.some((p) => p.id === id)) dropPerson(id); else b.people.push({ id, name: m.name, mid: id });
+        saveDraft(); renderBill(); return;
+      }
       const x = e.target.closest('[data-pid]'); if (!x || x.dataset.pid === ME) return;
+      if (b.group) { dropPerson(x.dataset.pid); saveDraft(); renderBill(); return; }
       const p = b.people.find((y) => y.id === x.dataset.pid);
       if (!confirm(`¿Quitar a ${p.name}? Sus ítems quedan sin asignar.`)) return;
       b.people = b.people.filter((y) => y !== p); b.items.forEach((it) => { it.who = (it.who || []).filter((id) => id !== p.id); }); saveDraft(); renderBill();
@@ -2332,15 +2419,17 @@
       saveDraft(); renderBill();
     });
     const ta = $('#bl-tipamt'); if (ta) { moneyInput(ta); ta.addEventListener('input', () => { b.tip.amount = pesos(ta.value); soft(); }); }
-    $('#bl-mode').addEventListener('click', (e) => { const x = e.target.closest('[data-m]'); if (!x) return; b.mode = x.dataset.m; $$('#bl-mode button').forEach((y) => y.classList.toggle('on', y === x)); soft(); });
+    const pay = $('#bl-payer'); if (pay) pay.addEventListener('click', (e) => { const x = e.target.closest('[data-pay]'); if (!x) return; b.payer = x.dataset.pay; $$('#bl-payer button').forEach((y) => y.classList.toggle('on', y === x)); saveDraft(); });
+    if ($('#bl-mode')) $('#bl-mode').addEventListener('click', (e) => { const x = e.target.closest('[data-m]'); if (!x) return; b.mode = x.dataset.m; $$('#bl-mode button').forEach((y) => y.classList.toggle('on', y === x)); soft(); });
     $('#bl-scan').addEventListener('click', () => $('#bill-file').click());
-    $('#bl-reset').addEventListener('click', () => { if (b.items.length && !confirm('¿Borrar esta boleta y empezar otra?')) return; dropDraft(); bill = newBill(); renderBill(); });
+    $('#bl-reset').addEventListener('click', () => { if (b.items.length && !confirm('¿Borrar esta boleta y empezar otra?')) return; dropDraft(); const g = b.group && groupById(b.group); bill = g ? newGroupBill(g) : newBill(); renderBill(); });
     $('#bl-save').addEventListener('click', saveBill);
   }
 
   function saveBill() {
     const b = bill, c = billCalc(b);
     if (!c.sub) { toast('Agrega al menos un ítem con precio'); return; }
+    if (b.group) { saveGroupBill(); return; }
     const mine = (c.rows.find((r) => r.id === ME) || {}).total || 0;
     const place = b.place.trim() || 'Salida a comer';
     let cat = guessCat(place); if (cat === 'other' && state.cats.some((x) => x.id === 'food')) cat = 'food';
@@ -2359,6 +2448,39 @@
     save(); dropDraft(); bill = null;
     $('#bill-sheet').close(); renderAll();
     toast(others.length ? `Guardado. Te deben ${money(others.reduce((s, r) => s + r.total, 0))}` : `Gasto de ${money(amount)} registrado`, snap);
+  }
+
+  // boleta de un grupo: un solo gasto del grupo, con la parte exacta de cada uno
+  async function saveGroupBill() {
+    const b = bill, c = billCalc(b), g = groupById(b.group);
+    if (!g || !g.me) { toast('No encuentro el grupo. Revisa tu conexión.'); return; }
+    const btn = $('#bl-save'); btn.disabled = true;
+    try {
+      // quienes estaban en la mesa pero no en el grupo se suman como no invitados
+      const extras = b.people.filter((p) => p.extra && !p.mid);
+      if (extras.length) {
+        const made = await api.addMembers(g.id, extras.map((p) => p.name));
+        const pool = made.slice();
+        extras.forEach((p) => { const i = pool.findIndex((m) => m.name === p.name); if (i >= 0) { p.mid = pool[i].id; pool.splice(i, 1); } });
+        saveDraft();
+      }
+      const midOf = (id) => (id === ME ? g.me : (b.people.find((p) => p.id === id) || {}).mid);
+      const split = {};
+      c.rows.forEach((r) => { const m = midOf(r.id); if (m && r.total > 0) split[m] = (split[m] || 0) + r.total; });
+      const keys = Object.keys(split); if (!keys.length) { toast('Asigna los ítems a alguien'); return; }
+      const sum = keys.reduce((s2, k) => s2 + split[k], 0), payer = midOf(b.payer) || g.me;
+      if (sum !== c.total) { const k = split[payer] != null ? payer : keys.reduce((a, k2) => (split[k2] > split[a] ? k2 : a), keys[0]); split[k] += c.total - sum; }
+      const place = b.place.trim() || 'Salida a comer';
+      let cat = guessCat(place); if (cat === 'other' && state.cats.some((x) => x.id === 'food')) cat = 'food';
+      const row = { id: uuid(), group_id: g.id, kind: 'gasto', description: place, amount: c.total, paid_by: payer, split, cat, date: b.date || dayKey(), deleted: false };
+      await api.saveExpense(row);
+      pushNotify(row.id, 'nuevo');
+      dropDraft(); bill = null;
+      $('#bill-sheet').close();
+      await refreshGroups();
+      toast(`Boleta de ${money(c.total)} agregada al grupo${extras.length ? ` · ${extras.length === 1 ? '1 persona nueva' : `${extras.length} personas nuevas`}` : ''}`);
+    } catch (err) { toast(errText(err)); }
+    finally { const x = $('#bl-save'); if (x) x.disabled = false; }
   }
 
   // ---------- leer la boleta desde una foto (en el mismo teléfono, sin enviar la imagen) ----------

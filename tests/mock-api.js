@@ -37,7 +37,7 @@
       put(d); return gid;
     },
     async updateGroup(gid, patch) { const d = db(); Object.assign(d.groups.find((g) => g.id === gid), patch); put(d); },
-    async addMembers(gid, names) { const d = db(); names.forEach((n) => d.members.push({ id: id(), group_id: gid, name: n, user_id: null, created_at: new Date().toISOString() })); put(d); },
+    async addMembers(gid, names) { const d = db(), out = []; names.forEach((n) => { const m = { id: id(), group_id: gid, name: n, user_id: null, created_at: new Date().toISOString() }; d.members.push(m); out.push({ id: m.id, name: n }); }); put(d); return out; },
     async renameMember(mid, name) { const d = db(); d.members.find((m) => m.id === mid).name = name; put(d); },
     async deleteMember(mid) { const d = db(); d.members = d.members.filter((m) => m.id !== mid); put(d); },
     async getInvite(code) {

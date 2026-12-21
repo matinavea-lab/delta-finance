@@ -520,3 +520,16 @@ h2.grp + .sec { margin-top: 10px; }
 .pmv-stats div { background: var(--card2, rgba(127,127,127,.08)); border-radius: 12px; padding: 10px 12px; }
 .pmv-stats small { display: block; color: var(--muted); font-size: 12px; }
 .pmv-stats b { font-size: 18px; }
+
+/* total del grupo y foto */
+.gh-total { margin: -2px 2px 10px; font-size: 13px; color: var(--muted); }
+.gh-total b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.gk.has-photo { padding: 0; overflow: hidden; background: var(--surface-3); }
+.gk.has-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gk.big { width: 64px; height: 64px; border-radius: 20px; font-size: 26px; }
+.grp-photo { display: flex; align-items: center; gap: 14px; margin: 2px 2px 14px; }
+.grp-photo-btns { display: flex; align-items: center; gap: 12px; }
+
+.gx-scan { margin: 0 0 12px; }
+.bill-people.grp button:not(.on) { opacity: .55; text-decoration: line-through; }
+.bill-people.grp button.me { pointer-events: none; }

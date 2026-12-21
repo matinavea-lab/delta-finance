@@ -47,6 +47,9 @@ create index if not exists group_members_group_idx on public.group_members(group
 create index if not exists group_members_user_idx on public.group_members(user_id);
 create index if not exists group_expenses_group_idx on public.group_expenses(group_id);
 
+-- foto del grupo (imagen chica, cuadrada, guardada como texto; la pone cualquiera del grupo)
+alter table public.groups add column if not exists photo text check (photo is null or char_length(photo) < 300000);
+
 -- ¿El usuario actual pertenece al grupo? (security definer evita recursión en las políticas)
 create or replace function public.is_member(gid uuid)
 returns boolean language sql stable security definer set search_path = public as $$

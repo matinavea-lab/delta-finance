@@ -18,7 +18,7 @@
 <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="icons/splash-828x1792.png?v=4">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=4">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -274,6 +274,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
   <div class="sheet-in" id="bill-body"></div>
 </dialog>
 <input type="file" id="bill-file" accept="image/*" hidden>
+<input type="file" id="grp-photo-file" accept="image/*" hidden>
 
 <!-- Datos para transferencias -->
 <dialog id="payinfo-sheet" class="sheet">
@@ -424,6 +425,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
   <form method="dialog" class="sheet-in" id="group-form">
     <div class="grab"></div>
     <div class="sheet-head"><h2 id="grp-h">Nuevo grupo</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <div class="grp-photo" id="grp-photo"></div>
     <label class="field"><span>Nombre del grupo</span><input id="grp-name" autocomplete="off" placeholder="Ej. Viaje a Chiloé, Depto, Fer y yo"></label>
     <div class="field"><span>Tipo</span><div class="chips" id="grp-kind"></div></div>
     <div class="field"><span>Integrantes</span>
@@ -463,6 +465,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
   <form method="dialog" class="sheet-in" id="gx-form">
     <div class="grab"></div>
     <div class="sheet-head"><h2 id="gx-h">Gasto del grupo</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <button type="button" class="bill-scan gx-scan hidden" id="gx-scan"><svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg><span><b>Escanear boleta</b><small>Divide los ítems entre los del grupo</small></span></button>
     <div class="amount-in"><span>$</span><input id="gx-amount" inputmode="numeric" placeholder="0" autocomplete="off"></div>
     <label class="field" id="gx-desc-wrap"><span>Descripción</span><input id="gx-desc" autocomplete="off" placeholder="Ej. Supermercado, cabaña, bencina"></label>
     <div class="field"><span id="gx-paid-lbl">Pagó</span><div class="chips" id="gx-paid"></div></div>
@@ -580,8 +583,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
 <script src="config.js?v=19"></script>
 <script src="vendor/supabase.js?v=19" defer></script>
-<script src="news.js?v=9" defer></script>
-<script src="app.js?v=26" defer></script>
+<script src="news.js?v=10" defer></script>
+<script src="app.js?v=27" defer></script>
 <script>(function(){var t0=Date.now();function go(){setTimeout(function(){var s=document.getElementById('splash');if(s){s.classList.add('out');setTimeout(function(){s.remove()},450)}},Math.max(150,1400-(Date.now()-t0)))}if(document.readyState==='complete')go();else addEventListener('load',go)})();</script>
 </body>
 </html>

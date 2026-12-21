@@ -3,6 +3,13 @@
   const APP = 'Novedades de Phinance';
   const SEEN = 'delta-news-seen';
   const NEWS = [
+    { id: '2026-12-21', title: 'Grupos: boletas, foto y total', items: [
+      ['Boleta en el grupo', 'Dentro de un grupo, toca Boleta o + → Escanear boleta. Aparecen todos los del grupo: desmarca a quien no estuvo y asigna los ítems.'],
+      ['Alguien más en la mesa', 'Si estaba alguien que no es del grupo, agrégalo ahí mismo: se suma al grupo como persona aún no invitada.'],
+      ['Un solo gasto', 'La boleta queda como un gasto del grupo con la parte exacta de cada uno, propina incluida, y las cuentas se ajustan solas.'],
+      ['Total del grupo', 'Bajo tu saldo ves cuánto han gastado en total y cuántos gastos llevan.'],
+      ['Foto del grupo', 'En Editar puedes ponerle una foto al grupo. Cualquiera del grupo puede cambiarla.'],
+    ] },
     { id: '2026-12-13', title: 'Tarjetas, bancos y cuotas', items: [
       ['Tus medios de pago', 'En Perfil → Medios de pago agrega tus tarjetas de crédito y débito, efectivo o transferencia, con su banco.'],
       ['Con qué pagaste', 'Al registrar un gasto eliges el medio de pago. Los gastos antiguos puedes asignarlos cuando quieras editándolos.'],
