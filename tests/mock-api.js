@@ -58,6 +58,7 @@
       delete d.backups[u]; Object.keys(d.users).forEach((e) => { if (d.users[e].id === u) delete d.users[e]; });
       put(d); localStorage.removeItem(SK);
     },
+    async deleteGroup(gid) { const d = db(); d.groups = d.groups.filter((g) => g.id !== gid); d.members = d.members.filter((m) => m.group_id !== gid); d.expenses = d.expenses.filter((e) => e.group_id !== gid); put(d); },
     async leaveGroup(gid) { const d = db(); d.members.forEach((m) => { if (m.group_id === gid && m.user_id === me().id) m.user_id = null; }); put(d); },
     async saveExpense(e) {
       const d = db(); if (!isMember(d, e.group_id, me().id)) throw new Error('RLS');

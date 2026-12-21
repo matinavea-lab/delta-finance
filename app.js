@@ -1059,6 +1059,7 @@
       async getInvite(code) { return chk(await c.rpc('get_invite', { code })); },
       async joinGroup(code, member, newName) { return chk(await c.rpc('join_group', { code, member: member || null, new_name: newName || null })); },
       async leaveGroup(gid) { chk(await c.rpc('leave_group', { gid })); },
+      async deleteGroup(gid) { chk(await c.from('groups').delete().eq('id', gid)); },
       async deleteAccount() { chk(await c.rpc('delete_account')); await c.auth.signOut(); },
       async saveExpense(e) { chk(await c.from('group_expenses').upsert({ ...e, updated_at: new Date().toISOString() })); },
       async readReceipt(image) {
@@ -1289,7 +1290,34 @@
     $('#groups-view').classList.toggle('hidden', on);
     if (tab === 'shared') { $('#fab').classList.toggle('hidden', !on); $('#fab-bill').classList.toggle('hidden', !on); }
   }
-  $('#groups-list').addEventListener('click', (e) => { const c = e.target.closest('[data-g]'); if (c) { openGroupId = c.dataset.g; renderGroups(); window.scrollTo(0, 0); refreshGroups(); } });
+  // mantener presionado un grupo: quien lo creó lo elimina para todos; los demás salen de él
+  let lpTimer = null, lpFired = false, lpXY = null;
+  const lpCancel = () => { clearTimeout(lpTimer); lpTimer = null; const c = $('.gcard.pressing'); if (c) c.classList.remove('pressing'); };
+  $('#groups-list').addEventListener('pointerdown', (e) => {
+    const c = e.target.closest('[data-g]'); if (!c) return;
+    lpFired = false; lpXY = [e.clientX, e.clientY]; c.classList.add('pressing');
+    lpTimer = setTimeout(() => { lpFired = true; lpCancel(); if (navigator.vibrate) navigator.vibrate(15); groupLongPress(c.dataset.g); }, 550);
+  });
+  $('#groups-list').addEventListener('pointermove', (e) => { if (lpTimer && lpXY && Math.hypot(e.clientX - lpXY[0], e.clientY - lpXY[1]) > 10) lpCancel(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => $('#groups-list').addEventListener(ev, lpCancel));
+  $('#groups-list').addEventListener('contextmenu', (e) => { if (e.target.closest('[data-g]')) e.preventDefault(); });
+  async function groupLongPress(gid) {
+    const g = groupById(gid); if (!g) return;
+    const mine = user && g.created_by === user.id, n = liveExpenses(g).length;
+    try {
+      if (mine) {
+        if (!confirm(`¿Eliminar "${g.name}" para todos?\n\nSe borran el grupo y sus ${n} ${n === 1 ? 'gasto' : 'gastos'} para todas las personas. No se puede deshacer.`)) return;
+        await api.deleteGroup(g.id); toast(`"${g.name}" eliminado`);
+      } else {
+        if (!confirm(`¿Salir de "${g.name}"?\n\nSolo quien creó el grupo puede eliminarlo. Tus gastos quedan en el grupo para los demás, pero dejarás de verlo.`)) return;
+        await api.leaveGroup(g.id); toast('Saliste del grupo');
+      }
+      if (openGroupId === g.id) openGroupId = null;
+      state.groups = state.groups.filter((x) => x.id !== g.id); save({ silent: true }); renderGroups();
+      await refreshGroups();
+    } catch (err) { toast(errText(err)); }
+  }
+  $('#groups-list').addEventListener('click', (e) => { if (lpFired) { lpFired = false; e.stopPropagation(); return; } const c = e.target.closest('[data-g]'); if (c) { openGroupId = c.dataset.g; renderGroups(); window.scrollTo(0, 0); refreshGroups(); } });
   $('#group-back').addEventListener('click', () => { openGroupId = null; renderGroups(); });
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-auth]'); if (b) openAuth(b.dataset.auth); });
 
@@ -1335,6 +1363,114 @@
     const [from, to, amount] = b.dataset.pay.split('|');
     openGroupExpense(openGroupId, null, { kind: 'pago', paid_by: from, to, amount: +amount });
   });
+  // ---------- resumen del grupo como imagen, para mandarlo por WhatsApp ----------
+  const fmtLong = (k) => { const [y, m, d] = String(k).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' }); };
+  function drawGroupSummary(g, ctx, W) {
+    const C = { bg: '#202833', card: '#29323F', line: 'rgba(234,224,200,.10)', text: '#EAE0C8', muted: '#A8A391', faint: '#6F7178', pos: '#B9D4A8', neg: '#E7A49C' };
+    const F = (w, px) => `${w} ${px}px 'IBM Plex Sans', system-ui, sans-serif`;
+    const P = 64, IW = W - P * 2, R = 36;
+    let y = 0;
+    const nm = (id) => (memberById(g, id) || { name: '?' }).name;
+    const text = (t, x, yy, font, color, align = 'left') => { if (!ctx.dry) { ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(t, x, yy); } };
+    const wrap = (t, font, maxW) => { ctx.font = font; const words = String(t).split(' '), lines = []; let cur = ''; words.forEach((w) => { const tryL = cur ? cur + ' ' + w : w; if (ctx.measureText(tryL).width > maxW && cur) { lines.push(cur); cur = w; } else cur = tryL; }); if (cur) lines.push(cur); return lines; };
+    const fit = (t, font, maxW) => { ctx.font = font; if (ctx.measureText(t).width <= maxW) return t; let s2 = t; while (s2.length > 1 && ctx.measureText(s2 + '…').width > maxW) s2 = s2.slice(0, -1); return s2 + '…'; };
+    const card = (y0, h) => { if (ctx.dry) return; ctx.fillStyle = C.card; ctx.beginPath(); ctx.roundRect(P, y0, IW, h, R); ctx.fill(); };
+    const sep = (yy) => { if (ctx.dry) return; ctx.fillStyle = C.line; ctx.fillRect(P + 40, yy, IW - 80, 2); };
+    if (!ctx.dry) { ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, ctx.canvas.height); }
+
+    const ex = liveExpenses(g), gastos = ex.filter((e) => e.kind === 'gasto');
+    const total = gastos.reduce((a, e) => a + Number(e.amount), 0);
+    const bal = groupBalances(g), plan = settlePlan(bal);
+    // encabezado
+    y = 110; text('Phinance · Gastos compartidos', P, y, F(500, 30), C.muted);
+    y += 84; wrap(g.name, F(600, 68), IW).forEach((l, i) => { if (i) y += 80; text(l, P, y, F(600, 68), C.text); });
+    y += 56; text(`Resumen al ${new Date().toLocaleDateString('es-CL', { day: 'numeric', month: 'long', year: 'numeric' })} · ${g.members.length} personas`, P, y, F(400, 30), C.muted);
+    // total
+    y += 48; card(y, 150);
+    text('Gastado en total', P + 40, y + 62, F(500, 30), C.muted);
+    text(money(total), P + 40, y + 118, F(600, 52), C.text);
+    text(`${gastos.length} ${gastos.length === 1 ? 'gasto' : 'gastos'}`, P + IW - 40, y + 118, F(400, 30), C.muted, 'right');
+    y += 150;
+    // cómo quedar a mano
+    y += 96; text('Cómo quedar a mano', P, y, F(600, 40), C.text); y += 32;
+    const rowH = 88, sh = Math.max(1, plan.length) * rowH + 24;
+    card(y, sh);
+    if (!plan.length) text('Todos están a mano', P + 40, y + 68, F(500, 32), C.muted);
+    plan.forEach((pl, i) => {
+      const yy = y + 12 + i * rowH + 56;
+      const amt = money(pl.amount); ctx.font = F(600, 34); const aw = ctx.measureText(amt).width;
+      text(fit(`${nm(pl.from)} le paga a ${nm(pl.to)}`, F(500, 32), IW - 120 - aw), P + 40, yy, F(500, 32), C.text);
+      text(amt, P + IW - 40, yy, F(600, 34), C.text, 'right');
+      if (i < plan.length - 1) sep(y + 12 + (i + 1) * rowH);
+    });
+    y += sh;
+    // cuánto le tocó a cada uno
+    const part = {}, paid = {};
+    g.members.forEach((m) => { part[m.id] = 0; paid[m.id] = 0; });
+    gastos.forEach((e) => { paid[e.paid_by] = (paid[e.paid_by] || 0) + Number(e.amount); Object.entries(e.split || {}).forEach(([k, v]) => { part[k] = (part[k] || 0) + Number(v); }); });
+    const ppl = g.members.slice().sort((a, b) => (part[b.id] || 0) - (part[a.id] || 0));
+    y += 96; text('Cuánto le tocó a cada uno', P, y, F(600, 40), C.text); y += 32;
+    const pH = 112, ph = ppl.length * pH + 24;
+    card(y, ph);
+    ppl.forEach((m, i) => {
+      const yy = y + 12 + i * pH;
+      const b = bal[m.id] || 0;
+      text(fit(m.name, F(600, 34), IW - 360), P + 40, yy + 52, F(600, 34), C.text);
+      text(`pagó ${money(paid[m.id] || 0)}`, P + 40, yy + 92, F(400, 28), C.muted);
+      text(money(part[m.id] || 0), P + IW - 40, yy + 52, F(600, 34), C.text, 'right');
+      text(Math.abs(b) < 1 ? 'a mano' : b > 0 ? `le deben ${money(b)}` : `debe ${money(-b)}`, P + IW - 40, yy + 92, F(500, 28), Math.abs(b) < 1 ? C.muted : b > 0 ? C.pos : C.neg, 'right');
+      if (i < ppl.length - 1) sep(yy + pH);
+    });
+    y += ph;
+    // gastos, del más nuevo al más antiguo
+    const sorted = ex.slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.updated_at).localeCompare(String(a.updated_at)));
+    y += 96; text('Gastos', P, y, F(600, 40), C.text);
+    let lastDay = '', shown = 0;
+    const LIMIT = ctx.maxH || Infinity;
+    for (const e of sorted) {
+      const isPay = e.kind === 'pago';
+      const title = isPay ? `${nm(e.paid_by)} le pagó a ${nm(Object.keys(e.split || {})[0])}` : e.description || 'Gasto';
+      const parts = isPay ? [] : Object.entries(e.split || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${nm(k)} ${money(Number(v))}`);
+      const pLines = []; { ctx.font = F(400, 27); let cur = ''; parts.forEach((pt) => { const t = cur ? `${cur}  ·  ${pt}` : pt; if (cur && ctx.measureText(t).width > IW - 80) { pLines.push(cur); cur = pt; } else cur = t; }); if (cur) pLines.push(cur); }
+      const h = 40 + 46 + (isPay ? 0 : 40) + pLines.length * 38 + 36;
+      const dayH = e.date !== lastDay ? 80 : 0;
+      if (y + dayH + h + 200 > LIMIT) break;
+      if (dayH) { y += dayH; text(fmtLong(e.date), P + 8, y, F(500, 28), C.muted); lastDay = e.date; }
+      y += 20; card(y, h);
+      const amt = money(Number(e.amount)); ctx.font = F(600, 34); const aw = ctx.measureText(amt).width;
+      text(fit(title, F(600, 34), IW - 120 - aw), P + 40, y + 64, F(600, 34), C.text);
+      text(amt, P + IW - 40, y + 64, F(600, 34), C.text, 'right');
+      if (!isPay) text(`Pagó ${nm(e.paid_by)} · entre ${Object.keys(e.split || {}).length}`, P + 40, y + 108, F(400, 28), C.muted);
+      pLines.forEach((l, i) => text(l, P + 40, y + 152 + i * 38, F(400, 27), '#C9C0A8'));
+      y += h; shown++;
+    }
+    if (shown < sorted.length) { y += 64; text(`y ${sorted.length - shown} ${sorted.length - shown === 1 ? 'movimiento más antiguo' : 'movimientos más antiguos'} en la app`, P + 8, y, F(400, 28), C.muted); }
+    y += 110; text('Hecho con Phinance', W / 2, y, F(500, 28), C.faint, 'center');
+    return y + 70;
+  }
+  async function groupSummaryBlob(g) {
+    try { await Promise.all([document.fonts.load("600 34px 'IBM Plex Sans'"), document.fonts.load("500 30px 'IBM Plex Sans'"), document.fonts.load("400 28px 'IBM Plex Sans'")]); } catch (e) {}
+    const W = 1080, MAX = 14000;
+    const probe = document.createElement('canvas').getContext('2d'); probe.dry = true; probe.maxH = MAX;
+    const H = Math.min(MAX, Math.ceil(drawGroupSummary(g, probe, W)));
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d'); ctx.maxH = MAX; drawGroupSummary(g, ctx, W);
+    return new Promise((ok) => cv.toBlob(ok, 'image/png'));
+  }
+  $('#g-share').addEventListener('click', async () => {
+    const g = groupById(openGroupId); if (!g) return;
+    const btn = $('#g-share'); btn.disabled = true;
+    try {
+      const blob = await groupSummaryBlob(g);
+      const name = `Resumen ${g.name}`.replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 50) || 'Resumen';
+      const file = new File([blob], `${name}.png`, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+      const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast('Imagen descargada: adjúntala en WhatsApp');
+    } catch (err) { if (!(err && err.name === 'AbortError')) toast('No se pudo crear la imagen'); }
+    finally { btn.disabled = false; }
+  });
+
   async function shareInvite(g) {
     const link = `${location.origin}${location.pathname}?unirse=${g.invite_code}`;
     const text = `Te invito a "${g.name}" en Phinance para compartir gastos.\n\n1. Abre este link: ${link}\n2. Crea tu cuenta o inicia sesión.\n3. Elige tu nombre en la lista.\n\nCódigo: ${g.invite_code}`;

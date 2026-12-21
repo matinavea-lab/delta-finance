@@ -533,3 +533,8 @@ h2.grp + .sec { margin-top: 10px; }
 .gx-scan { margin: 0 0 12px; }
 .bill-people.grp button:not(.on) { opacity: .55; text-decoration: line-through; }
 .bill-people.grp button.me { pointer-events: none; }
+
+.sec-link { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
+.sec-link svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.gcard { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; transition: transform .15s; }
+.gcard.pressing { transform: scale(.97); }
