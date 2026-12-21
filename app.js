@@ -1364,93 +1364,42 @@
     openGroupExpense(openGroupId, null, { kind: 'pago', paid_by: from, to, amount: +amount });
   });
   // ---------- resumen del grupo como imagen, para mandarlo por WhatsApp ----------
-  const fmtLong = (k) => { const [y, m, d] = String(k).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' }); };
-  function drawGroupSummary(g, ctx, W) {
-    const C = { bg: '#202833', card: '#29323F', line: 'rgba(234,224,200,.10)', text: '#EAE0C8', muted: '#A8A391', faint: '#6F7178', pos: '#B9D4A8', neg: '#E7A49C' };
+    function drawGroupSummary(g, ctx, W) {
+    // solo quién le paga a quién, en grande para que se lea bien en WhatsApp
+    const C = { bg: '#202833', card: '#29323F', line: 'rgba(234,224,200,.10)', text: '#EAE0C8', muted: '#A8A391', faint: '#6F7178' };
     const F = (w, px) => `${w} ${px}px 'IBM Plex Sans', system-ui, sans-serif`;
-    const P = 64, IW = W - P * 2, R = 36;
-    let y = 0;
+    const P = 56, IW = W - P * 2, R = 36;
     const nm = (id) => (memberById(g, id) || { name: '?' }).name;
     const text = (t, x, yy, font, color, align = 'left') => { if (!ctx.dry) { ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(t, x, yy); } };
-    const wrap = (t, font, maxW) => { ctx.font = font; const words = String(t).split(' '), lines = []; let cur = ''; words.forEach((w) => { const tryL = cur ? cur + ' ' + w : w; if (ctx.measureText(tryL).width > maxW && cur) { lines.push(cur); cur = w; } else cur = tryL; }); if (cur) lines.push(cur); return lines; };
     const fit = (t, font, maxW) => { ctx.font = font; if (ctx.measureText(t).width <= maxW) return t; let s2 = t; while (s2.length > 1 && ctx.measureText(s2 + '…').width > maxW) s2 = s2.slice(0, -1); return s2 + '…'; };
-    const card = (y0, h) => { if (ctx.dry) return; ctx.fillStyle = C.card; ctx.beginPath(); ctx.roundRect(P, y0, IW, h, R); ctx.fill(); };
-    const sep = (yy) => { if (ctx.dry) return; ctx.fillStyle = C.line; ctx.fillRect(P + 40, yy, IW - 80, 2); };
     if (!ctx.dry) { ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, ctx.canvas.height); }
-
-    const ex = liveExpenses(g), gastos = ex.filter((e) => e.kind === 'gasto');
-    const total = gastos.reduce((a, e) => a + Number(e.amount), 0);
-    const bal = groupBalances(g), plan = settlePlan(bal);
-    // encabezado
-    y = 110; text('Phinance · Gastos compartidos', P, y, F(500, 30), C.muted);
-    y += 84; wrap(g.name, F(600, 68), IW).forEach((l, i) => { if (i) y += 80; text(l, P, y, F(600, 68), C.text); });
-    y += 56; text(`Resumen al ${new Date().toLocaleDateString('es-CL', { day: 'numeric', month: 'long', year: 'numeric' })} · ${g.members.length} personas`, P, y, F(400, 30), C.muted);
-    // total
-    y += 48; card(y, 150);
-    text('Gastado en total', P + 40, y + 62, F(500, 30), C.muted);
-    text(money(total), P + 40, y + 118, F(600, 52), C.text);
-    text(`${gastos.length} ${gastos.length === 1 ? 'gasto' : 'gastos'}`, P + IW - 40, y + 118, F(400, 30), C.muted, 'right');
-    y += 150;
-    // cómo quedar a mano
-    y += 96; text('Cómo quedar a mano', P, y, F(600, 40), C.text); y += 32;
-    const rowH = 88, sh = Math.max(1, plan.length) * rowH + 24;
-    card(y, sh);
-    if (!plan.length) text('Todos están a mano', P + 40, y + 68, F(500, 32), C.muted);
+    const plan = settlePlan(groupBalances(g));
+    let y = 104;
+    text(fit(g.name, F(600, 58), IW), P, y, F(600, 58), C.text);
+    y += 54; text(`Cómo quedar a mano · ${new Date().toLocaleDateString('es-CL', { day: 'numeric', month: 'long' })}`, P, y, F(400, 32), C.muted);
+    y += 40;
+    const rowH = 104, h = Math.max(1, plan.length) * rowH + 16;
+    if (!ctx.dry) { ctx.fillStyle = C.card; ctx.beginPath(); ctx.roundRect(P, y, IW, h, R); ctx.fill(); }
+    if (!plan.length) text('Todos están a mano', P + 44, y + 66, F(500, 40), C.muted);
     plan.forEach((pl, i) => {
-      const yy = y + 12 + i * rowH + 56;
-      const amt = money(pl.amount); ctx.font = F(600, 34); const aw = ctx.measureText(amt).width;
-      text(fit(`${nm(pl.from)} le paga a ${nm(pl.to)}`, F(500, 32), IW - 120 - aw), P + 40, yy, F(500, 32), C.text);
-      text(amt, P + IW - 40, yy, F(600, 34), C.text, 'right');
-      if (i < plan.length - 1) sep(y + 12 + (i + 1) * rowH);
+      const yy = y + 8 + i * rowH + 66;
+      const amt = money(pl.amount); ctx.font = F(600, 44); const aw = ctx.measureText(amt).width;
+      const from = nm(pl.from), to = nm(pl.to), maxW = IW - 120 - aw;
+      // nombres en negrita, "le paga a" normal
+      ctx.font = F(600, 40); const wf = ctx.measureText(from).width; ctx.font = F(400, 40); const wm = ctx.measureText(' le paga a ').width; ctx.font = F(600, 40); const wt = ctx.measureText(to).width;
+      if (wf + wm + wt <= maxW) {
+        text(from, P + 44, yy, F(600, 40), C.text); text(' le paga a ', P + 44 + wf, yy, F(400, 40), C.muted); text(to, P + 44 + wf + wm, yy, F(600, 40), C.text);
+      } else text(fit(`${from} → ${to}`, F(600, 40), maxW), P + 44, yy, F(600, 40), C.text);
+      text(amt, P + IW - 44, yy, F(600, 44), C.text, 'right');
+      if (i < plan.length - 1 && !ctx.dry) { ctx.fillStyle = C.line; ctx.fillRect(P + 44, y + 8 + (i + 1) * rowH, IW - 88, 2); }
     });
-    y += sh;
-    // cuánto le tocó a cada uno
-    const part = {}, paid = {};
-    g.members.forEach((m) => { part[m.id] = 0; paid[m.id] = 0; });
-    gastos.forEach((e) => { paid[e.paid_by] = (paid[e.paid_by] || 0) + Number(e.amount); Object.entries(e.split || {}).forEach(([k, v]) => { part[k] = (part[k] || 0) + Number(v); }); });
-    const ppl = g.members.slice().sort((a, b) => (part[b.id] || 0) - (part[a.id] || 0));
-    y += 96; text('Cuánto le tocó a cada uno', P, y, F(600, 40), C.text); y += 32;
-    const pH = 112, ph = ppl.length * pH + 24;
-    card(y, ph);
-    ppl.forEach((m, i) => {
-      const yy = y + 12 + i * pH;
-      const b = bal[m.id] || 0;
-      text(fit(m.name, F(600, 34), IW - 360), P + 40, yy + 52, F(600, 34), C.text);
-      text(`pagó ${money(paid[m.id] || 0)}`, P + 40, yy + 92, F(400, 28), C.muted);
-      text(money(part[m.id] || 0), P + IW - 40, yy + 52, F(600, 34), C.text, 'right');
-      text(Math.abs(b) < 1 ? 'a mano' : b > 0 ? `le deben ${money(b)}` : `debe ${money(-b)}`, P + IW - 40, yy + 92, F(500, 28), Math.abs(b) < 1 ? C.muted : b > 0 ? C.pos : C.neg, 'right');
-      if (i < ppl.length - 1) sep(yy + pH);
-    });
-    y += ph;
-    // gastos, del más nuevo al más antiguo
-    const sorted = ex.slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.updated_at).localeCompare(String(a.updated_at)));
-    y += 96; text('Gastos', P, y, F(600, 40), C.text);
-    let lastDay = '', shown = 0;
-    const LIMIT = ctx.maxH || Infinity;
-    for (const e of sorted) {
-      const isPay = e.kind === 'pago';
-      const title = isPay ? `${nm(e.paid_by)} le pagó a ${nm(Object.keys(e.split || {})[0])}` : e.description || 'Gasto';
-      const parts = isPay ? [] : Object.entries(e.split || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${nm(k)} ${money(Number(v))}`);
-      const pLines = []; { ctx.font = F(400, 27); let cur = ''; parts.forEach((pt) => { const t = cur ? `${cur}  ·  ${pt}` : pt; if (cur && ctx.measureText(t).width > IW - 80) { pLines.push(cur); cur = pt; } else cur = t; }); if (cur) pLines.push(cur); }
-      const h = 40 + 46 + (isPay ? 0 : 40) + pLines.length * 38 + 36;
-      const dayH = e.date !== lastDay ? 80 : 0;
-      if (y + dayH + h + 200 > LIMIT) break;
-      if (dayH) { y += dayH; text(fmtLong(e.date), P + 8, y, F(500, 28), C.muted); lastDay = e.date; }
-      y += 20; card(y, h);
-      const amt = money(Number(e.amount)); ctx.font = F(600, 34); const aw = ctx.measureText(amt).width;
-      text(fit(title, F(600, 34), IW - 120 - aw), P + 40, y + 64, F(600, 34), C.text);
-      text(amt, P + IW - 40, y + 64, F(600, 34), C.text, 'right');
-      if (!isPay) text(`Pagó ${nm(e.paid_by)} · entre ${Object.keys(e.split || {}).length}`, P + 40, y + 108, F(400, 28), C.muted);
-      pLines.forEach((l, i) => text(l, P + 40, y + 152 + i * 38, F(400, 27), '#C9C0A8'));
-      y += h; shown++;
-    }
-    if (shown < sorted.length) { y += 64; text(`y ${sorted.length - shown} ${sorted.length - shown === 1 ? 'movimiento más antiguo' : 'movimientos más antiguos'} en la app`, P + 8, y, F(400, 28), C.muted); }
-    y += 110; text('Hecho con Phinance', W / 2, y, F(500, 28), C.faint, 'center');
-    return y + 70;
+    y += h + 64;
+    text('Hecho con Phinance', W / 2, y, F(500, 26), C.faint, 'center');
+    return y + 44;
   }
   async function groupSummaryBlob(g) {
     try { await Promise.all([document.fonts.load("600 34px 'IBM Plex Sans'"), document.fonts.load("500 30px 'IBM Plex Sans'"), document.fonts.load("400 28px 'IBM Plex Sans'")]); } catch (e) {}
-    const W = 1080, MAX = 14000;
+    const W = 1080, MAX = 8000;
     const probe = document.createElement('canvas').getContext('2d'); probe.dry = true; probe.maxH = MAX;
     const H = Math.min(MAX, Math.ceil(drawGroupSummary(g, probe, W)));
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;

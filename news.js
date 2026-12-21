@@ -4,8 +4,8 @@
   const SEEN = 'delta-news-seen';
   const NEWS = [
     { id: '2026-12-21b', title: 'Resumen por WhatsApp y borrar grupos', items: [
-      ['Enviar resumen', 'Dentro de un grupo, junto a "Cómo quedar a mano", toca Enviar resumen: se arma una imagen con quién le paga a quién, cuánto le tocó a cada uno y el detalle de cada gasto, lista para WhatsApp.'],
-      ['Para quienes no tienen la app', 'Así todos ven en qué se gastó, aunque no estén en el grupo de Phinance.'],
+      ['Enviar resumen', 'Dentro de un grupo, junto a "Cómo quedar a mano", toca Enviar resumen: se arma una imagen con quién le paga a quién, lista para WhatsApp.'],
+      ['Para quienes no tienen la app', 'Así todos saben cuánto deben, aunque no estén en el grupo de Phinance.'],
       ['Mantén presionado un grupo', 'Si tú lo creaste, puedes eliminarlo para todos. Si no, puedes salir de él sin borrar nada a los demás.'],
     ] },
     { id: '2026-12-21', title: 'Grupos: boletas, foto y total', items: [
