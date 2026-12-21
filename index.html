@@ -18,7 +18,8 @@
 <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="icons/splash-828x1792.png?v=4">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=4">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="pfpanel.css?v=1">
+<link rel="stylesheet" href="style.css?v=30">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -49,16 +50,14 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <button class="ghost-ic" id="per-next" aria-label="Periodo siguiente">›</button>
     </div>
     <div class="card hero" id="hero"></div>
-    <div class="sec"><h3>Límites</h3><button class="link" data-go="settings" data-focus="limits">Editar</button></div>
-    <div class="limits" id="limits"></div>
-    <div class="card" id="daily"></div>
-    <div class="sec"><h3>Presupuesto por categoría</h3><button class="link" id="budget-edit">Editar</button></div>
-    <div class="card" id="cats"></div>
-    <div class="card analysis-card" id="analysis"></div>
+    <div class="limits subtle" id="limits"></div>
+    <div class="card chart-card" id="daily"></div>
+    <div class="card spend-card" id="spendby">
+      <div class="sp-head"><h3>Gastos por</h3><div class="seg sm" id="sp-seg" role="tablist"><button type="button" data-p="0" class="on">Categoría</button><button type="button" data-p="1">Banco</button></div></div>
+      <div class="sp-track" id="sp-track"><div class="sp-pane" id="sp-cat"></div><div class="sp-pane" id="sp-bank"></div></div>
+      <div class="sp-dots" aria-hidden="true"><i class="on"></i><i></i></div>
+    </div>
     <div id="bills-home"></div>
-    <div id="pm-home"></div>
-    <div class="sec"><h3>Últimos movimientos</h3><button class="link" data-go="list">Ver todo</button></div>
-    <div class="card list" id="recent"></div>
   </section>
 
   <!-- MOVIMIENTOS -->
@@ -134,24 +133,30 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
   <!-- PERFIL -->
   <section id="tab-settings" class="tab">
-    <div class="pf-hero" id="pf-hero"></div>
-    <h2 class="grp">Cuenta</h2>
+    
+    <div class="pf-page" data-pf="cuenta" data-title="Cuenta" data-group=""><div class="pf-hero" id="pf-hero"></div>
+    
     <div class="card" id="account-card"></div>
-    <h2 class="grp">Preferencias</h2>
-    <div class="sec"><h3>Ingresos</h3></div>
+    </div>
+    <div class="pf-page" data-pf="reporte" data-title="Reporte mensual" data-group="">
+      <div id="report-page"></div>
+    </div>
+    <div class="pf-page" data-pf="ingresos" data-title="Ingresos" data-group="Preferencias"><div class="sec"><h3>Ingresos</h3></div>
     <div class="card">
       <div class="set-row"><label for="s-salary">Sueldo mensual</label><input id="s-salary" inputmode="numeric" placeholder="$0"></div>
       <div class="set-row"><label for="s-payday">Día de pago</label><select id="s-payday"></select></div>
       <p class="small muted" style="margin:8px 2px 0" id="s-payhint">El mes de Phinance va de un día de pago al siguiente.</p>
     </div>
-    <div class="sec" id="limits-sec"><h3>Límites de gasto</h3></div>
+    </div>
+    <div class="pf-page" data-pf="limites" data-title="Límites y avisos" data-group="Preferencias"><div class="sec" id="limits-sec"><h3>Límites de gasto</h3></div>
     <div class="card">
       <div class="set-row"><label for="s-lday">Diario</label><input id="s-lday" inputmode="numeric" placeholder="Sin límite"></div>
       <div class="set-row"><label for="s-lweek">Semanal</label><input id="s-lweek" inputmode="numeric" placeholder="Sin límite"></div>
       <div class="set-row"><label for="s-lmonth">Mensual</label><input id="s-lmonth" inputmode="numeric" placeholder="Sin límite"></div>
       <div class="set-row"><label>Avisos: al llegar al 80 % y 100 %, y cuando agreguen gastos en tus grupos</label><button class="btn" id="s-notify">Activar avisos</button></div>
     </div>
-    <div class="sec"><h3>Cobros</h3></div>
+    </div>
+    <div class="pf-page" data-pf="cobros" data-title="Cobros y pareja" data-group="Preferencias"><div class="sec"><h3>Cobros</h3></div>
     <div class="card">
       <div class="set-row"><label>Datos para transferirte (van en los mensajes de cobro)</label><button class="btn" id="s-payinfo">Editar</button></div>
     </div>
@@ -160,13 +165,17 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <div class="set-row"><label for="s-partner">Nombre</label><input id="s-partner" placeholder="Opcional" style="text-align:right"></div>
       <div class="set-row"><label for="s-share">Mi parte de los gastos en conjunto</label><select id="s-share"></select></div>
     </div>
-    <div class="sec"><h3>Medios de pago</h3><button class="link" id="add-pm">Agregar</button></div>
+    </div>
+    <div class="pf-page" data-pf="medios" data-title="Medios de pago" data-group="Preferencias"><div class="sec"><h3>Medios de pago</h3><button class="link" id="add-pm">Agregar</button></div>
     <div class="card" id="pm-list"></div>
-    <div class="sec"><h3>Gastos fijos</h3><button class="link" id="add-fixed">Agregar</button></div>
+    </div>
+    <div class="pf-page" data-pf="fijos" data-title="Gastos fijos" data-group="Preferencias"><div class="sec"><h3>Gastos fijos</h3><button class="link" id="add-fixed">Agregar</button></div>
     <div class="card" id="fixed-list"></div>
-    <div class="sec"><h3>Categorías</h3><button class="link" id="add-cat">Agregar</button></div>
+    </div>
+    <div class="pf-page" data-pf="categorias" data-title="Categorías" data-group="Preferencias"><div class="sec"><h3>Categorías</h3><button class="link" id="add-cat">Agregar</button></div>
     <div class="card" id="cat-list"></div>
-    <div class="sec"><h3>Registro automático</h3></div>
+    </div>
+    <div class="pf-page" data-pf="registro" data-title="Registro automático" data-group="Preferencias"><div class="sec"><h3>Registro automático</h3></div>
     <details class="card howto">
       <summary>Con Apple Pay (Atajos)</summary>
       <ol>
@@ -185,11 +194,13 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       </ol>
       <p>El registro 100 % automático (sin pegar) llegará con las cuentas: el atajo enviará el gasto directo a tu cuenta.</p>
     </details>
-    <h2 class="grp">Tema</h2>
+    </div>
+    <div class="pf-page" data-pf="tema" data-title="Tema" data-group="App">
     <div class="card">
       <div class="set-row"><label>Tema</label><div class="seg" id="s-theme" style="width:210px"><button data-t="auto">Auto</button><button data-t="light">Claro</button><button data-t="dark">Oscuro</button></div></div>
     </div>
-    <h2 class="grp">Privacidad y seguridad</h2>
+    </div>
+    <div class="pf-page" data-pf="privacidad" data-title="Privacidad y seguridad" data-group="App">
     <div class="sec"><h3>Quién ve tus datos</h3></div>
     <details class="card howto">
       <summary>Quién puede ver tus datos</summary>
@@ -206,12 +217,14 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <div class="set-row hidden" id="del-account-row"><label>Cuenta y respaldo en la nube</label><button class="btn danger" id="del-account">Borrar mi cuenta</button></div>
       <div class="set-row"><label>Datos de este teléfono</label><button class="btn danger" id="del-local">Borrar</button></div>
     </div>
-    <h2 class="grp">Datos y respaldo</h2>
+    </div>
+    <div class="pf-page" data-pf="datos" data-title="Datos y respaldo" data-group="App">
     <div class="card">
       <div class="set-row"><label>Respaldo en un archivo</label><span style="display:flex;gap:6px"><button class="btn" id="exp">Exportar</button><button class="btn" id="imp">Importar</button></span></div>
       <input type="file" id="imp-file" accept="application/json" hidden>
     </div>
-    <h2 class="grp">Acerca de Phinance</h2>
+    </div>
+    <div class="pf-page" data-pf="acerca" data-title="Acerca de Phinance" data-group="App">
     <div class="card">
       <div class="set-row"><label>Novedades de la app</label><button class="btn" id="s-news">Ver</button></div>
     </div>
@@ -219,6 +232,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
     <div class="card"><p class="small muted" style="margin:2px 2px 0">Phinance es gratis y sin publicidad. Si te sirve, cuéntalo en una opinión o ayuda a mantenerla.</p>
       <div class="row-btns"><a class="btn" href="https://matinavea-lab.github.io/apps/delta-finance/#opiniones" target="_blank" rel="noopener">Dejar una opinión</a><a class="btn primary hidden" data-donate target="_blank" rel="noopener">Aportar</a></div></div>
     <p class="small muted" style="text-align:center;margin:18px 0">Phinance · matinavea-lab</p>
+    </div>
   </section>
 </main>
 
@@ -270,6 +284,9 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 </dialog>
 
 <!-- Dividir boleta -->
+<dialog id="report-sheet" class="sheet">
+  <div class="sheet-in" id="report-body"></div>
+</dialog>
 <dialog id="bill-sheet" class="sheet">
   <div class="sheet-in" id="bill-body"></div>
 </dialog>
@@ -334,6 +351,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <label class="field"><span>Día del mes</span><select id="fx-day"></select></label>
     </div>
     <div class="field"><span>Categoría</span><div class="chips" id="fx-cats"></div></div>
+    <div class="field"><span>Se paga con</span><div class="chips pm-chips" id="fx-pms"></div></div>
     <label class="field hidden" id="fx-group-wrap"><span>Compartir en un grupo (se divide entre todos)</span><select id="fx-group"></select></label>
     <div class="sheet-actions">
       <button type="button" class="btn danger hidden" id="fx-del">Borrar</button>
@@ -583,8 +601,9 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 
 <script src="config.js?v=19"></script>
 <script src="vendor/supabase.js?v=19" defer></script>
-<script src="news.js?v=12" defer></script>
-<script src="app.js?v=29" defer></script>
+<script src="pfpanel.js?v=1" defer></script>
+<script src="news.js?v=13" defer></script>
+<script src="app.js?v=30" defer></script>
 <script>(function(){var t0=Date.now();function go(){setTimeout(function(){var s=document.getElementById('splash');if(s){s.classList.add('out');setTimeout(function(){s.remove()},450)}},Math.max(150,1400-(Date.now()-t0)))}if(document.readyState==='complete')go();else addEventListener('load',go)})();</script>
 </body>
 </html>

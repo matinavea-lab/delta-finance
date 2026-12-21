@@ -3,6 +3,15 @@
   const APP = 'Novedades de Phinance';
   const SEEN = 'delta-news-seen';
   const NEWS = [
+    { id: '2026-12-21c', title: 'Inicio más claro, reporte mensual y perfil nuevo', items: [
+      ['Montos ocultos', 'El primer recuadro de Inicio parte con los montos ocultos. Toca el ojo para verlos: se vuelven a ocultar solos al minuto.'],
+      ['Gráfico por día, semana o mes', 'El gráfico de gasto cambia entre día, semana y mes en el mismo recuadro, con tu límite marcado.'],
+      ['Categoría o banco en un solo recuadro', 'Desliza hacia el lado o toca Categoría / Banco. Cada categoría muestra lo gastado, su límite y el % usado; si te pasas, verás 100 % y cuánto te pasaste.'],
+      ['Menos ruido', 'Los límites diario, semanal y mensual quedan en una franja más discreta y se quitó "Últimos movimientos": todo está en Movimientos.'],
+      ['Gastos fijos con medio de pago', 'Al crear un gasto fijo eliges si sale de tu cuenta corriente, débito o tarjeta de crédito, y cada mes se registra con ese medio.'],
+      ['Reporte mensual', 'Cuando cierra tu mes aparece un reporte del mes anterior: en qué se te fue la plata, cuánto ahorraste y si tu sistema de gastos va sano. También está en Perfil → Reporte mensual.'],
+      ['Tu perfil, más ordenado', 'Al tocar tu inicial arriba se abre una cinta a la derecha con todas las secciones. Toca una para abrir solo esa; con "‹ Perfil" vuelves a la lista.'],
+    ] },
     { id: '2026-12-21b', title: 'Resumen por WhatsApp y borrar grupos', items: [
       ['Enviar resumen', 'Dentro de un grupo, junto a "Cómo quedar a mano", toca Enviar resumen: se arma una imagen con quién le paga a quién, lista para WhatsApp.'],
       ['Para quienes no tienen la app', 'Así todos saben cuánto deben, aunque no estén en el grupo de Phinance.'],

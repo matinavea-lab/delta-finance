@@ -1,0 +1,37 @@
+/* Panel de perfil (cinta lateral). Usa los colores de cada app. */
+.pfp { position: fixed; inset: 0; z-index: 80; pointer-events: none; }
+.pfp-scrim { position: absolute; inset: 0; background: var(--scrim, rgba(0,0,0,.45)); opacity: 0; transition: opacity .22s ease; }
+.pfp-panel {
+  position: absolute; top: 0; right: 0; bottom: 0; width: min(68vw, 320px);
+  background: var(--surface, #fff); color: var(--text, #111);
+  box-shadow: -12px 0 32px rgba(0,0,0,.22);
+  border-radius: 26px 0 0 26px;
+  padding: calc(env(safe-area-inset-top, 0px) + 22px) 10px calc(env(safe-area-inset-bottom, 0px) + 18px);
+  display: flex; flex-direction: column; gap: 8px; overflow-y: auto; overscroll-behavior: contain;
+  transform: translateX(104%); transition: transform .26s cubic-bezier(.2,.8,.2,1);
+}
+@media (min-width: 760px) { .pfp-panel { width: max(33vw, 300px); max-width: 420px; } }
+.pfp.open { pointer-events: auto; }
+.pfp.open .pfp-scrim { opacity: 1; }
+.pfp.open .pfp-panel { transform: none; }
+.pfp-head { padding: 0 10px 8px; }
+.pfp-head:empty { display: none; }
+.pfp-grp { margin: 14px 12px 4px; font-size: 12.5px; font-weight: 600; color: var(--muted, #777); letter-spacing: .02em; }
+.pfp-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  padding: 13px 12px; border: 0; border-radius: 14px; background: none; color: inherit;
+  font: inherit; font-size: 15.5px; font-weight: 500; text-align: left; cursor: pointer;
+}
+.pfp-item svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .45; }
+.pfp-item small { display: block; font-size: 12.5px; font-weight: 400; color: var(--muted, #777); margin-top: 1px; }
+.pfp-item:hover, .pfp-item:focus-visible, .pfp-item.on { background: var(--accent-soft, rgba(0,0,0,.06)); outline: none; }
+html.pfp-lock, html.pfp-lock body { overflow: hidden; }
+/* dentro de la pestaña de perfil se ve solo la ventana elegida */
+.pf-page { display: none; }
+.pf-page.pf-on { display: block; }
+.pfp-back {
+  display: inline-flex; align-items: center; gap: 2px; margin: 0 0 8px -4px; padding: 6px 8px 6px 2px;
+  border: 0; background: none; color: var(--muted, #777); font: inherit; font-size: 14.5px; font-weight: 500; cursor: pointer;
+}
+.pfp-back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+@media (prefers-reduced-motion: reduce) { .pfp-scrim, .pfp-panel { transition: none; } }
