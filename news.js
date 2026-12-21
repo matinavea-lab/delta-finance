@@ -3,6 +3,11 @@
   const APP = 'Novedades de Phinance';
   const SEEN = 'delta-news-seen';
   const NEWS = [
+    { id: '2026-12-21d', title: 'Cobros más claros y varias cuentas', items: [
+      ['Enviar cobros, aparte', 'Al dividir una boleta, bajo el detalle aparece un bloque "Enviar cobros" bien marcado, para no confundirlo con el resumen.'],
+      ['Resumen para el grupo de amigos', 'Además del mensaje a cada persona, puedes mandar a tu grupo de WhatsApp un solo mensaje con lo de todos.'],
+      ['Varias cuentas para transferirte', 'En Perfil → Cuentas y cobros guarda todas tus cuentas y cópialas con un toque. Al enviar cobros eliges a cuál te transfieren.'],
+    ] },
     { id: '2026-12-21c', title: 'Inicio más claro, reporte mensual y perfil nuevo', items: [
       ['Montos ocultos', 'El primer recuadro de Inicio parte con los montos ocultos. Toca el ojo para verlos: se vuelven a ocultar solos al minuto.'],
       ['Gráfico por día, semana o mes', 'El gráfico de gasto cambia entre día, semana y mes en el mismo recuadro, con tu límite marcado.'],

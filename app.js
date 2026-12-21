@@ -76,7 +76,7 @@
     alerts: {}, fixedDone: {}, deleted: {},
     groups: [], groupFixedDone: {},
     budgets: {}, budgetHist: {},
-    biz: null, bizs: [], bizTx: [], seenShared: {}, bills: [], payInfo: {}, pms: [],
+    biz: null, bizs: [], bizTx: [], seenShared: {}, bills: [], payInfo: {}, payAccts: [], pms: [],
     meta: { updatedAt: 0, lastSync: 0 },
   });
   function migrate(p) {
@@ -93,6 +93,9 @@
     out.biz = null;
     if (out.bizs.length) out.bizTx = (out.bizTx || []).map((t) => (t.bizId ? t : { ...t, bizId: out.bizs[0].id }));
     out.cats = (out.cats || []).map((c) => (c.emoji ? c : { ...c, emoji: guessEmoji(c.name) }));
+    // los datos de transferencia pasan a ser una lista de cuentas
+    out.payAccts = Array.isArray(out.payAccts) ? out.payAccts : [];
+    if (!out.payAccts.length && out.payInfo && (out.payInfo.num || out.payInfo.bank || out.payInfo.rut)) out.payAccts = [{ id: 'acct-1', ...out.payInfo, u: Date.now() }];
     out.v = DATA_VERSION;
     return out;
   }
@@ -943,6 +946,7 @@
   }
   function renderSettings() {
     renderMe();
+    renderAccts();
     renderReportPage();
     renderAccount();
     applySupport();
@@ -1157,7 +1161,7 @@
     const del = { ...remote.deleted, ...local.deleted };
     const out = migrate({ ...older, ...newer });
     out.deleted = del;
-    ['tx', 'fixed', 'settles', 'bizTx', 'bizs', 'bills', 'pms'].forEach((k) => { out[k] = mergeById(local[k], remote[k], del); });
+    ['tx', 'fixed', 'settles', 'bizTx', 'bizs', 'bills', 'pms', 'payAccts'].forEach((k) => { out[k] = mergeById(local[k], remote[k], del); });
     ['alerts', 'fixedDone', 'groupFixedDone', 'rules', 'budgetHist'].forEach((k) => { out[k] = { ...(older[k] || {}), ...(newer[k] || {}) }; });
     out.groups = local.groups;
     out.meta = { ...local.meta, updatedAt: Math.max(local.meta.updatedAt || 0, remote.meta.updatedAt || 0), owner: local.meta.owner };
@@ -2405,16 +2409,28 @@
     return { sub, tip, total: sub + tip, rows, unassigned };
   }
 
-  function payInfoText() {
-    const p = state.payInfo || {};
-    const l = [p.name, p.rut && `RUT ${p.rut}`, [p.bank, p.type].filter(Boolean).join(' · '), p.num && `N° ${p.num}`, p.mail].filter(Boolean);
+  const accts = () => (state.payAccts || []).filter((a) => !a.deleted);
+  const acctById = (id) => accts().find((a) => a.id === id) || accts()[0] || null;
+  const acctLines = (p) => [p.name, p.rut && `RUT ${p.rut}`, [p.bank, p.type].filter(Boolean).join(' · '), p.num && `N° ${p.num}`, p.mail].filter(Boolean);
+  const acctLabel = (p) => (([p.bank, p.type].filter(Boolean).join(' · ')) || p.name || 'Cuenta') + (p.num ? ' ••' + String(p.num).slice(-4) : '');
+  function payInfoText(id) {
+    const p = acctById(id); if (!p) return '';
+    const l = acctLines(p);
     return l.length ? `\n\nDatos para transferir:\n${l.join('\n')}` : '';
   }
   function chargeMsg(b, r) {
     const tipLbl = b.tip.mode === 'pct' ? `Propina (${b.tip.pct}%)` : 'Propina';
     const lines = r.items.map((i) => `• ${i.name}${i.shared > 1 ? ` (compartido entre ${i.shared})` : ''}: ${money(i.amount)}`);
     const place = b.place ? ` de ${b.place}` : '';
-    return `Hola ${r.name}! 🧾 Tu parte de la cuenta${place} (${fmtShort(b.date)}):\n${lines.join('\n')}\nSubtotal: ${money(r.sub)}${r.tip ? `\n${tipLbl}: ${money(r.tip)}` : ''}\n*Total: ${money(r.total)}*${payInfoText()}\n\n¡Gracias!`;
+    return `Hola ${r.name}! 🧾 Tu parte de la cuenta${place} (${fmtShort(b.date)}):\n${lines.join('\n')}\nSubtotal: ${money(r.sub)}${r.tip ? `\n${tipLbl}: ${money(r.tip)}` : ''}\n*Total: ${money(r.total)}*${payInfoText(b.acct)}\n\n¡Gracias!`;
+  }
+  // un solo mensaje con lo de todos, para mandarlo al grupo de amigos
+  function groupChargeMsg(b, c) {
+    const place = b.place ? ` de ${b.place}` : '';
+    const others = c.rows.filter((r) => r.id !== ME && r.total);
+    const tipLbl = b.tip.mode === 'pct' ? `propina ${b.tip.pct}%` : 'propina';
+    const blocks = others.map((r) => `*${r.name}: ${money(r.total)}*\n${r.items.map((i) => `• ${i.name}${i.shared > 1 ? ` (entre ${i.shared})` : ''}: ${money(i.amount)}`).join('\n')}${r.tip ? `\n• ${tipLbl}: ${money(r.tip)}` : ''}`);
+    return `🧾 Cuenta${place} (${fmtShort(b.date)})\nTotal: ${money(c.total)}${c.tip ? ` (con ${tipLbl})` : ''}\n\n${blocks.join('\n\n')}${payInfoText(b.acct)}\n\n¡Gracias!`;
   }
   const fmtShort = (k) => { const [y, m, d] = String(k).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }); };
   const waLink = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
@@ -2481,19 +2497,36 @@
   function renderBillSum() {
     const b = bill, c = billCalc(b), box = $('#bl-sum'); if (!box) return;
     const diff = b.printedTotal && Math.abs(b.printedTotal - c.total) > 1 && Math.abs(b.printedTotal - c.sub) > 1;
+    const others = c.rows.filter((r) => r.id !== ME && r.total);
+    const as = accts();
+    if (b.acct && !as.some((a) => a.id === b.acct)) b.acct = null;
+    const acctBox = as.length > 1
+      ? `<div class="field"><span>¿A qué cuenta te transfieren?</span><div class="chips" id="bl-acct">${as.map((a) => `<button type="button" data-acct="${a.id}" class="${(b.acct || as[0].id) === a.id ? 'on' : ''}">${esc(acctLabel(a))}</button>`).join('')}</div></div>`
+      : as.length ? `<p class="small muted send-acct">Los mensajes incluyen tu cuenta ${esc(acctLabel(as[0]))}. <button type="button" class="link" id="bl-pi">Agregar otra</button></p>`
+        : `<button type="button" class="link" id="bl-pi">Agrega tus datos de transferencia para incluirlos en el mensaje</button>`;
     box.innerHTML = `<div class="card bill-sum">
       <div class="bill-tot"><span>Subtotal</span><b>${money(c.sub)}</b></div>
       <div class="bill-tot"><span>Propina</span><b>${money(c.tip)}</b></div>
       <div class="bill-tot big"><span>Total</span><b>${money(c.total)}</b></div>
       ${diff ? `<p class="small warn">La boleta dice ${money(b.printedTotal)}. Revisa si falta o sobra algún ítem.</p>` : ''}
       ${c.unassigned && b.people.length > 1 ? `<p class="small muted">${money(c.unassigned)} sin asignar: queda como tuyo.</p>` : ''}
+      <h4 class="bill-sub-h">Lo de cada uno</h4>
       ${c.rows.map((r) => `<div class="bill-person">
         <div><b>${esc(r.name)}</b><span class="small muted">${r.items.length} ${r.items.length === 1 ? 'ítem' : 'ítems'}${r.tip ? ` · propina ${money(r.tip)}` : ''}</span></div>
         <b class="num">${money(r.total)}</b>
-        ${!b.group && r.id !== ME && r.total ? `<a class="btn wa" href="${waLink(chargeMsg(b, r))}" target="_blank" rel="noopener" data-wa="${r.id}">WhatsApp</a><button type="button" class="btn" data-copy="${r.id}">Copiar</button>` : ''}
       </div>`).join('')}
-      ${b.group ? `<p class="small muted">Se guarda como un gasto de ${money(c.total)} en el grupo, con la parte de cada uno. Las cuentas del grupo se ajustan solas.</p>` : !state.payInfo || !state.payInfo.name ? `<button type="button" class="link" id="bl-pi">Agrega tus datos de transferencia para incluirlos en el mensaje</button>` : ''}
-    </div>`;
+      ${b.group ? `<p class="small muted">Se guarda como un gasto de ${money(c.total)} en el grupo, con la parte de cada uno. Las cuentas del grupo se ajustan solas.</p>` : ''}
+    </div>
+    ${!b.group && others.length ? `<section class="send-block">
+      <div class="send-h"><span class="send-ic"><svg viewBox="0 0 24 24"><path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/></svg></span><div><h3>Enviar cobros</h3><p>Manda a cada uno lo suyo o el resumen completo al grupo</p></div></div>
+      ${acctBox}
+      <div class="send-group">
+        <div><b>Resumen para el grupo de amigos</b><span class="small muted">Lo de todos en un solo mensaje</span></div>
+        <div class="send-btns"><a class="btn wa" href="${waLink(groupChargeMsg(b, c))}" target="_blank" rel="noopener">WhatsApp</a><button type="button" class="btn" id="bl-copy-all">Copiar</button></div>
+      </div>
+      <p class="send-sub">O a cada persona</p>
+      ${others.map((r) => `<div class="send-row"><div><b>${esc(r.name)}</b><span class="num">${money(r.total)}</span></div><div class="send-btns"><a class="btn wa" href="${waLink(chargeMsg(b, r))}" target="_blank" rel="noopener" data-wa="${r.id}">WhatsApp</a><button type="button" class="btn" data-copy="${r.id}">Copiar</button></div></div>`).join('')}
+    </section>` : ''}`;
     const mine = (c.rows.find((r) => r.id === ME) || {}).total || 0;
     if (b.group) return;
     const h = $('#bl-mode-h');
@@ -2502,7 +2535,9 @@
       const r = c.rows.find((y) => y.id === x.dataset.copy);
       try { await navigator.clipboard.writeText(chargeMsg(b, r)); toast(`Mensaje para ${r.name} copiado`); } catch (e) { toast('No se pudo copiar'); }
     }));
-    const pi = $('#bl-pi', box); if (pi) pi.addEventListener('click', () => openPayInfo());
+    const ca = $('#bl-copy-all', box); if (ca) ca.addEventListener('click', async () => { try { await navigator.clipboard.writeText(groupChargeMsg(b, c)); toast('Resumen copiado'); } catch (e) { toast('No se pudo copiar'); } });
+    const ac = $('#bl-acct', box); if (ac) ac.addEventListener('click', (e) => { const x = e.target.closest('[data-acct]'); if (!x) return; b.acct = x.dataset.acct; saveDraft(); renderBillSum(); });
+    const pi = $('#bl-pi', box); if (pi) pi.addEventListener('click', () => openPayInfo(null));
   }
 
   function bindBill() {
@@ -2587,7 +2622,7 @@
     }
     if (others.length) {
       state.bills = state.bills || [];
-      state.bills.push(touch({ id: b.id, date: b.date, place, mode: b.mode, total: c.total, tip: b.tip, txId: tx ? tx.id : null,
+      state.bills.push(touch({ id: b.id, date: b.date, place, mode: b.mode, total: c.total, tip: b.tip, acct: b.acct || null, txId: tx ? tx.id : null,
         charges: others.map((r) => ({ id: r.id, name: r.name, total: r.total, sub: r.sub, tipAmt: r.tip, items: r.items, paid: false })) }));
     }
     save(); dropDraft(); bill = null;
@@ -2772,7 +2807,7 @@
       <div class="card list">${pend.map(({ b, ch }) => `<div class="bill-due">
         <div><b>${esc(ch.name)}</b><span class="small muted">${esc(b.place)} · ${fmtShort(b.date)}</span></div>
         <b class="num">${money(ch.total)}</b>
-        <a class="btn wa sm" href="${waLink(chargeMsg({ place: b.place, date: b.date, tip: b.tip }, ch.items ? { name: ch.name, sub: ch.sub, tip: ch.tipAmt, total: ch.total, items: ch.items } : ch))}" target="_blank" rel="noopener">Recordar</a>
+        <a class="btn wa sm" href="${waLink(chargeMsg({ place: b.place, date: b.date, tip: b.tip, acct: b.acct }, ch.items ? { name: ch.name, sub: ch.sub, tip: ch.tipAmt, total: ch.total, items: ch.items } : ch))}" target="_blank" rel="noopener">Recordar</a>
         <button type="button" class="btn sm" data-paid="${b.id}|${ch.id}">Pagó</button>
       </div>`).join('')}</div>`;
     $$('[data-paid]', box).forEach((x) => x.addEventListener('click', () => {
@@ -2786,18 +2821,41 @@
     }));
   }
 
-  // ---------- datos para transferencias ----------
-  function openPayInfo() {
-    const p = state.payInfo || {};
-    $('#pi-name').value = p.name || S().name || ''; $('#pi-rut').value = p.rut || ''; $('#pi-bank').value = p.bank || '';
+  // ---------- datos para transferencias: varias cuentas ----------
+  let acctEditing = null;
+  function openPayInfo(a) {
+    acctEditing = a || null;
+    const p = a || {};
+    $('#pi-h').textContent = a ? 'Editar cuenta' : 'Nueva cuenta para transferencias';
+    $('#pi-name').value = p.name || S().name || ''; $('#pi-rut').value = p.rut || (accts()[0] && accts()[0].rut) || ''; $('#pi-bank').value = p.bank || '';
     $('#pi-type').value = p.type || ''; $('#pi-num').value = p.num || ''; $('#pi-mail').value = p.mail || (user && user.email) || '';
+    $('#pi-del').classList.toggle('hidden', !a);
     $('#payinfo-sheet').showModal();
   }
-  $('#s-payinfo').addEventListener('click', openPayInfo);
+  function renderAccts() {
+    const box = $('#acct-list'); if (!box) return;
+    const as = accts();
+    box.innerHTML = as.length ? as.map((a) => `<div class="acct-row"><button type="button" class="acct-main" data-acct-edit="${a.id}"><b>${esc([a.bank, a.type].filter(Boolean).join(' · ') || a.name || 'Cuenta')}</b><span>${esc([a.num && `N° ${a.num}`, a.rut && `RUT ${a.rut}`].filter(Boolean).join(' · '))}</span></button><button type="button" class="btn sm" data-acct-copy="${a.id}">Copiar</button></div>`).join('')
+      : '<p class="small muted" style="margin:2px 2px 8px">Agrega tus cuentas para copiarlas rápido y para que vayan en los mensajes de cobro.</p>';
+  }
+  $('#acct-list').addEventListener('click', async (e) => {
+    const c = e.target.closest('[data-acct-copy]');
+    if (c) { const a = acctById(c.dataset.acctCopy); try { await navigator.clipboard.writeText(acctLines(a).join('\n')); toast('Datos copiados'); } catch (err) { toast('No se pudo copiar'); } return; }
+    const ed = e.target.closest('[data-acct-edit]'); if (ed) openPayInfo(acctById(ed.dataset.acctEdit));
+  });
+  $('#s-payinfo').addEventListener('click', () => openPayInfo(null));
   $('#payinfo-form').addEventListener('submit', (e) => {
     if (e.submitter?.value !== 'save') return;
-    state.payInfo = { name: $('#pi-name').value.trim(), rut: $('#pi-rut').value.trim(), bank: $('#pi-bank').value.trim(), type: $('#pi-type').value.trim(), num: $('#pi-num').value.trim(), mail: $('#pi-mail').value.trim() };
-    save(); toast('Datos guardados'); if ($('#bill-sheet').open) renderBillSum();
+    const d = { name: $('#pi-name').value.trim(), rut: $('#pi-rut').value.trim(), bank: $('#pi-bank').value.trim(), type: $('#pi-type').value.trim(), num: $('#pi-num').value.trim(), mail: $('#pi-mail').value.trim() };
+    if (!d.num && !d.bank && !d.rut) { e.preventDefault(); toast('Escribe al menos el banco o el número de cuenta'); return; }
+    state.payAccts = state.payAccts || [];
+    if (acctEditing) touch(Object.assign(acctEditing, d)); else { const a = touch({ id: uid(), ...d }); state.payAccts.push(a); if (bill && $('#bill-sheet').open) bill.acct = a.id; }
+    save(); renderAccts(); toast(acctEditing ? 'Cuenta actualizada' : 'Cuenta agregada'); if ($('#bill-sheet').open) renderBillSum();
+  });
+  $('#pi-del').addEventListener('click', () => {
+    if (!acctEditing || !confirm('¿Borrar esta cuenta?')) return;
+    state.payAccts = state.payAccts.filter((a) => a !== acctEditing); markDeleted(acctEditing.id);
+    save(); renderAccts(); $('#payinfo-sheet').close(); toast('Cuenta borrada'); if ($('#bill-sheet').open) renderBillSum();
   });
 
   // ---------- Privacidad: borrar cuenta o datos ----------

@@ -19,7 +19,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=4">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="pfpanel.css?v=1">
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
 <script>/* aplicar el tema antes de dibujar */
 try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
   var light = t === 'light' || (t !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
@@ -159,9 +159,9 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <div class="set-row"><label>Avisos: al llegar al 80 % y 100 %, y cuando agreguen gastos en tus grupos</label><button class="btn" id="s-notify">Activar avisos</button></div>
     </div>
     </div>
-    <div class="pf-page" data-pf="cobros" data-title="Cobros y pareja" data-group="Preferencias"><div class="sec"><h3>Cobros</h3></div>
+    <div class="pf-page" data-pf="cobros" data-title="Cuentas y cobros" data-group="Preferencias"><div class="sec"><h3>Cuentas para transferencias</h3></div>
     <div class="card">
-      <div class="set-row"><label>Datos para transferirte (van en los mensajes de cobro)</label><button class="btn" id="s-payinfo">Editar</button></div>
+      <p class="small muted" style="margin:0 2px 8px">Tus cuentas para transferencias. Puedes copiarlas y elegir cuál va en cada mensaje de cobro.</p><div id="acct-list"></div><button type="button" class="btn wide" id="s-payinfo">Agregar cuenta</button>
     </div>
     <div class="sec partner-sec hidden"><h3>Pareja (solo en este teléfono)</h3></div>
     <div class="card partner-sec hidden">
@@ -300,8 +300,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 <dialog id="payinfo-sheet" class="sheet">
   <form method="dialog" class="sheet-in" id="payinfo-form">
     <div class="grab"></div>
-    <div class="sheet-head"><h2>Datos para transferirte</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
-    <p class="small muted">Se agregan al final de cada mensaje de cobro. Quedan guardados en tu teléfono y en tu respaldo cifrado.</p>
+    <div class="sheet-head"><h2 id="pi-h">Cuenta para transferencias</h2><button class="x" value="cancel" aria-label="Cerrar">×</button></div>
+    <p class="small muted">Puedes copiarla o incluirla en tus mensajes de cobro. Queda guardada en tu teléfono y en tu respaldo cifrado.</p>
     <label class="field"><span>Nombre</span><input id="pi-name" autocomplete="name"></label>
     <div class="two">
       <label class="field"><span>RUT</span><input id="pi-rut" placeholder="12.345.678-9" autocomplete="off"></label>
@@ -312,7 +312,7 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
       <label class="field"><span>N° de cuenta</span><input id="pi-num" inputmode="numeric" autocomplete="off"></label>
     </div>
     <label class="field"><span>Correo</span><input id="pi-mail" type="email" autocomplete="email"></label>
-    <div class="sheet-actions"><button type="submit" class="btn primary" value="save">Guardar</button></div>
+    <div class="sheet-actions"><button type="button" class="btn danger hidden" id="pi-del">Borrar</button><button type="submit" class="btn primary" value="save">Guardar</button></div>
   </form>
 </dialog>
 
@@ -605,8 +605,8 @@ try { var t = localStorage.getItem('deltaf-theme'); if (t === 'light' || t === '
 <script src="config.js?v=19"></script>
 <script src="vendor/supabase.js?v=19" defer></script>
 <script src="pfpanel.js?v=1" defer></script>
-<script src="news.js?v=14" defer></script>
-<script src="app.js?v=31" defer></script>
+<script src="news.js?v=15" defer></script>
+<script src="app.js?v=32" defer></script>
 <script>(function(){var t0=Date.now();function go(){setTimeout(function(){var s=document.getElementById('splash');if(s){s.classList.add('out');setTimeout(function(){s.remove()},450)}},Math.max(150,1400-(Date.now()-t0)))}if(document.readyState==='complete')go();else addEventListener('load',go)})();</script>
 </body>
 </html>
