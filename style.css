@@ -625,3 +625,7 @@ h2.grp + .sec { margin-top: 10px; }
 .rep-cat { padding: 8px 0; }
 .rep-note { margin-top: 16px; }
 #report-sheet .sheet-in { padding-bottom: 20px; }
+
+/* categoría y banco en recuadros separados */
+.spend-card { padding: 16px 0 14px; }
+.spend-card .sp-pane { padding: 0 16px; }

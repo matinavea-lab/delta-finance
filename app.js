@@ -621,20 +621,7 @@
     $('#ch-seg').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { chartMode = b.dataset.m; renderChart(c, cur, spent); } });
   }
 
-  // gastos por categoría o por banco: un solo recuadro que se desliza
-  const spTrack = $('#sp-track');
-  function spSet(i, smooth = true) {
-    spPane = i;
-    $$('#sp-seg button').forEach((b) => b.classList.toggle('on', +b.dataset.p === i));
-    $$('#spendby .sp-dots i').forEach((d, k) => d.classList.toggle('on', k === i));
-    spTrack.scrollTo({ left: i * spTrack.clientWidth, behavior: smooth ? 'smooth' : 'auto' });
-    spFit();
-  }
-  function spFit() { const pane = spTrack.children[spPane]; if (pane) spTrack.style.height = pane.offsetHeight + 'px'; }
-  $('#sp-seg').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (b) spSet(+b.dataset.p); });
-  let spT = null;
-  spTrack.addEventListener('scroll', () => { clearTimeout(spT); spT = setTimeout(() => { const i = Math.round(spTrack.scrollLeft / Math.max(1, spTrack.clientWidth)); if (i !== spPane) { spPane = i; $$('#sp-seg button').forEach((b) => b.classList.toggle('on', +b.dataset.p === i)); $$('#spendby .sp-dots i').forEach((d, k) => d.classList.toggle('on', k === i)); spFit(); } }, 90); }, { passive: true });
-  window.addEventListener('resize', () => { spTrack.scrollLeft = spPane * spTrack.clientWidth; spFit(); });
+  const spFit = () => {};
 
   // ---------- Movimientos ----------
   let lper = 0;
